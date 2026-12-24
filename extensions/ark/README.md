@@ -28,9 +28,11 @@ Pi manages the OAuth credential in its private `auth.json`. The Ark session toke
 | `messages` | `/api/plan/v1/messages` | `cache_control` |
 | `chat/completions` | `/api/plan/v3/chat/completions` | `prompt_cache_key` |
 
-Image-generation-only entries aren't chat models. The provider does not estimate monetary charges from token counts.
+The extension reads `modalities.input_modalities` and exposes the intersection with Pi chat's supported inputs (`text`, `image`). Ark may also advertise audio and video, which Pi chat cannot send. Image-generation-only entries aren't chat models. Context and output limits come from `context_window` and `max_output_tokens`, with `token_limits` as a fallback. Pi has no separate model fields for Ark's input and reasoning token caps. The provider does not convert Ark's `display_factor` into monetary costs.
 
-Pi passes the current conversation's ID on each request. With prompt caching enabled, `X-Session-Id` and the protocol-specific hints are preserved across turns and credential retries. The Ark login token is **not** a conversation ID. `cacheRetention: "none"` disables those hints. For calls via [Pi Web's Model API](../../docs/model-api.md), reuse a distinct `X-Session-Id` per conversation and resend the history. Upstream hits depend on model support, prefix length, stable tools and history, and expiry. Check the cache-read count in Pi or in the response usage; the extension does not cache responses locally.
+Thinking levels come from Ark's `effort.supported_levels`; Off is offered if Ark lists `none`. If you installed an older extension, replace it, run `/reload`, then refresh the Ark catalog to pick up these capabilities and reselect the model in open chats.
+
+With prompt caching enabled, `X-Session-Id` and the protocol-specific hints are preserved across turns and credential retries. An explicit `features.cache.session_cache: false` disables Ark's `X-Session-Id` hint. For Responses and Chat Completions, `prefix_cache: false` disables `prompt_cache_key`. The Ark login token is **not** a conversation ID. `cacheRetention: "none"` disables those hints. For calls via [Pi Web's Model API](../../docs/model-api.md), reuse a distinct `X-Session-Id` per conversation and resend the history. Upstream hits depend on model support, prefix length, stable tools and history, and expiry. Check the cache-read count in Pi or in the response usage; the extension does not cache responses locally.
 
 ## Offline integration test
 

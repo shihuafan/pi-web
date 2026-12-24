@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import type { Api, Model, OAuthAuth, OAuthCredential, Provider, StreamOptions } from "@earendil-works/pi-ai";
+import type { Api, Model, OAuthAuth, OAuthCredential, Provider, StreamOptions, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -184,6 +184,24 @@ function positive(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+const thinkingLevels = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+function arkThinkingLevelMap(effort: unknown): ThinkingLevelMap | undefined {
+  const levels = record(effort)?.supported_levels;
+  if (!Array.isArray(levels)) return;
+  const supported = new Set(levels);
+  if (!thinkingLevels.some(level => supported.has(level))) return;
+
+  // Ark calls off "none". Don't offer it when the model doesn't advertise it.
+  const map: ThinkingLevelMap = { off: supported.has("none") ? "none" : null };
+  for (const level of thinkingLevels) map[level] = supported.has(level) ? level : null;
+  return map;
+}
+
 function chatModel(row: Record<string, unknown>, base: string): Model<Api> | undefined {
   const id = typeof row.id === "string" ? row.id.trim() : "";
   if (!id) return;
@@ -196,23 +214,41 @@ function chatModel(row: Record<string, unknown>, base: string): Model<Api> | und
   else if ("chat/completions" in supported && supported["chat/completions"] === true) api = "openai-completions";
   else return; // e.g. images/generations only
 
-  const contextWindow = positive(row.context_window, 128000);
+  const modalities = record(row.modalities);
+  const advertisedInput = modalities?.input_modalities ?? row.input_modalities;
+  const input = Array.isArray(advertisedInput)
+    ? (["text", "image"] as const).filter(modality => advertisedInput.includes(modality))
+    : ["text" as const];
+  const output = modalities?.output_modalities;
+  if (!input.length || (Array.isArray(output) && !output.includes("text"))) return;
+
+  const limits = record(row.token_limits);
+  const contextWindow = positive(row.context_window, positive(limits?.context_window, 128000));
+  const maxTokens = positive(row.max_output_tokens, positive(limits?.max_output_token_length, Math.min(8192, contextWindow)));
   const anthropic = api === "anthropic-messages";
+  const thinkingLevelMap = arkThinkingLevelMap(row.effort);
+  const cache = record(record(row.features)?.cache);
+  const sessionCache = cache?.session_cache !== false;
+  const prefixCache = cache?.prefix_cache !== false;
   return {
     type: "chat", provider: "ark", id, api,
     name: typeof row.name === "string" && row.name.trim() ? row.name.trim() : id,
     baseUrl: anthropic ? `${base}/api/plan` : `${base}/api/plan/v3`,
     contextWindow,
-    maxTokens: positive(row.max_output_tokens, Math.min(8192, contextWindow)),
-    input: Array.isArray(row.input_modalities) && row.input_modalities.includes("image") ? ["text", "image"] : ["text"],
-    reasoning: row.reasoning === true,
+    maxTokens,
+    input,
+    reasoning: thinkingLevelMap !== undefined || row.reasoning === true,
+    ...(thinkingLevelMap && { thinkingLevelMap }),
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     // "openrouter" selects the X-Session-Id header format only. Pi owns
     // session affinity, prompt_cache_key and cache_control (including opt-out).
     compat: {
-      sessionAffinityFormat: "openrouter",
-      ...(api !== "openai-responses" && { sendSessionAffinityHeaders: true }),
-      ...(anthropic ? { supportsMidConvoSystemMessages: false } : { promptCacheKeyMode: "enabled" }),
+      ...(api === "openai-responses"
+        ? { sessionAffinityFormat: sessionCache ? "openrouter" : "openai-nosession" }
+        : { sessionAffinityFormat: "openrouter", sendSessionAffinityHeaders: sessionCache }),
+      ...(anthropic
+        ? { supportsMidConvoSystemMessages: false }
+        : { promptCacheKeyMode: prefixCache ? "enabled" : "disabled" }),
     },
   };
 }
