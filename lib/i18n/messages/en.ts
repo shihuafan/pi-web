@@ -1752,6 +1752,8 @@ export const enMessages = {
   "models.capabilities": "Capabilities",
   "models.reasoning": "Reasoning / thinking",
   "models.imageInput": "Image input",
+  "models.imageInputSupported": "Supports image input",
+  "models.imageInputUnsupported": "Does not support image input",
   "models.modelSpecs": "Model specifications",
   "models.contextWindow": "Context window (tokens)",
   "models.contextForModel": "Context window for {model}",

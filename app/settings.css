@@ -603,6 +603,11 @@
   white-space: nowrap;
 }
 
+.enabled-models-image-input {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
 .enabled-models-pin {
   flex-shrink: 0;
   padding: 1px 4px;

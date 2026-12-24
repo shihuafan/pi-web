@@ -1752,6 +1752,8 @@ export const zhCNLocale: LocalePlugin = {
     "models.capabilities": "能力",
     "models.reasoning": "推理 / 思考",
     "models.imageInput": "图片输入",
+    "models.imageInputSupported": "支持图片输入",
+    "models.imageInputUnsupported": "不支持图片输入",
     "models.modelSpecs": "模型规格",
     "models.contextWindow": "上下文窗口（tokens）",
     "models.contextForModel": "{model} 的上下文窗口",

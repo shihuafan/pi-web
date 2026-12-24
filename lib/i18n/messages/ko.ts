@@ -1752,6 +1752,8 @@ export const koLocale: LocalePlugin = {
     "models.capabilities": "지원 기능",
     "models.reasoning": "추론(Reasoning) 지원",
     "models.imageInput": "이미지 입력 지원",
+    "models.imageInputSupported": "이미지 입력 지원",
+    "models.imageInputUnsupported": "이미지 입력 미지원",
     "models.modelSpecs": "모델 사양",
     "models.contextWindow": "컨텍스트 창 (토큰)",
     "models.contextForModel": "{model} 컨텍스트 창 크기",

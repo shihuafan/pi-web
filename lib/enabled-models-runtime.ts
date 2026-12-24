@@ -161,6 +161,7 @@ export function buildEnabledModelsView({
       name: model.name || model.id,
       ref,
       enabled: enabled.has(ref),
+      supportsImageInput: model.input.includes("image"),
       ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
       ...(pin ? { thinkingPin: pin } : {}),
     };

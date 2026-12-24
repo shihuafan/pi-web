@@ -20,11 +20,13 @@ export async function checkModelContext(page) {
     oauthProviders: [{ id: "openai-codex", name: "OpenAI Codex", loggedIn: true }], apiKeyProviders: [],
   } }));
   await page.route(routes[2], (route) => route.fulfill({ json: {
-    allEnabled: true, patterns: null, stalePatterns: [], enabledTotal: 1, availableTotal: 1,
+    allEnabled: true, patterns: null, stalePatterns: [], enabledTotal: 2, availableTotal: 2,
     scope: "global", settingsPath: "models-fixture/settings.json", editable: true,
-    providers: [{ id: "openai-codex", name: "OpenAI Codex", kind: "builtin", enabledCount: 1, models: [{
-      id: "gpt-6-astra", name: "GPT-6 Astra", ref: "openai-codex/gpt-6-astra", enabled: true,
+    providers: [{ id: "openai-codex", name: "OpenAI Codex", kind: "builtin", enabledCount: 2, models: [{
+      id: "gpt-6-astra", name: "GPT-6 Astra", ref: "openai-codex/gpt-6-astra", enabled: true, supportsImageInput: true,
       contextWindow: saved.providers["openai-codex"]?.modelOverrides?.["gpt-6-astra"]?.contextWindow ?? 272000,
+    }, {
+      id: "text-only", name: "Text only", ref: "openai-codex/text-only", enabled: true, supportsImageInput: false,
     }] }],
   } }));
   await page.route(routes[3], (route) => route.fulfill({ json: { providers: [] } }));
@@ -47,6 +49,9 @@ export async function checkModelContext(page) {
   };
   try {
     await open();
+    await input.locator("xpath=..").getByRole("img", { name: "Supports image input", exact: true }).waitFor();
+    await settings.getByRole("textbox", { name: "Context window for Text only", exact: true })
+      .locator("xpath=..").getByRole("img", { name: "Does not support image input", exact: true }).waitFor();
     assert.equal(await input.getAttribute("placeholder"), "272000", "A blank field shows the window pi resolves");
     const name = input.locator("xpath=..").locator(".enabled-models-row-text");
     const [field, text] = await Promise.all([input.boundingBox(), name.boundingBox()]);

@@ -365,17 +365,21 @@ export function EnabledModelsSection({
   controller,
   contextSettings,
   emptyCatalogHint,
+  showImageInput = false,
 }: {
   providerId: string;
   controller: EnabledModelsController;
   contextSettings?: ModelContextSettings;
   emptyCatalogHint?: string;
+  showImageInput?: boolean;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const { view, loading, pending, failure } = controller;
   const provider = findProviderView(view, providerId)
-    ?? (emptyCatalogHint && !failure ? { id: providerId, models: [], enabledCount: 0 } : undefined);
+    // Authenticated dynamic providers can start with no snapshot. Keep the
+    // refresh button accessible so the first catalog can be fetched here.
+    ?? (view && !failure ? { id: providerId, models: [], enabledCount: 0 } : undefined);
   const catalog = useCatalogRefresh(providerId, controller.refresh);
   const noteId = useId();
 
@@ -470,12 +474,24 @@ export function EnabledModelsSection({
           const override = contextSettings?.overrides?.[model.id];
           const contextValue = override && typeof override === "object" && !Array.isArray(override)
             ? (override as Record<string, unknown>).contextWindow : undefined;
+          const imageInputLabel = showImageInput ? t(model.supportsImageInput ? "models.imageInputSupported" : "models.imageInputUnsupported") : undefined;
           return (
             <div key={model.ref} className="enabled-models-row">
               <span className="enabled-models-row-text">
                 <span className="enabled-models-row-name">{model.name}</span>
                 <code className="enabled-models-row-id">{model.id}</code>
               </span>
+              {imageInputLabel && (
+                <svg role="img" aria-label={imageInputLabel} width="14" height="14" viewBox="0 0 16 16"
+                  fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"
+                  className="enabled-models-image-input">
+                  <title>{imageInputLabel}</title>
+                  <rect x="2" y="2" width="12" height="12" rx="2" />
+                  <circle cx="5.5" cy="5.5" r="1" />
+                  <path d="m2 11 3-3 3 3 2.5-3 3.5 4" />
+                  {!model.supportsImageInput && <path d="m1 1 14 14" />}
+                </svg>
+              )}
               {model.thinkingPin && (
                 <span className="enabled-models-pin" title={t("models.enabledPinHint")}>
                   {model.thinkingPin}

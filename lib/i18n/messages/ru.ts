@@ -1752,6 +1752,8 @@ export const ruLocale: LocalePlugin = {
     "models.capabilities": "Возможности",
     "models.reasoning": "Рассуждение / размышление",
     "models.imageInput": "Ввод изображений",
+    "models.imageInputSupported": "Поддерживает ввод изображений",
+    "models.imageInputUnsupported": "Не поддерживает ввод изображений",
     "models.modelSpecs": "Характеристики модели",
     "models.contextWindow": "Окно контекста (токены)",
     "models.contextForModel": "Окно контекста для {model}",

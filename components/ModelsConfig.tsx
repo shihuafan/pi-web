@@ -1776,7 +1776,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
 
       <ProviderUsageSummary providerId={provider.id} enabled={provider.loggedIn} />
 
-      {provider.loggedIn && <EnabledModelsSection providerId={provider.id} controller={enabledModels} contextSettings={contextSettings} />}
+      {provider.loggedIn && <EnabledModelsSection providerId={provider.id} controller={enabledModels} contextSettings={contextSettings} showImageInput />}
     </div>
   );
 }

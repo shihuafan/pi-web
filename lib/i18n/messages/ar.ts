@@ -1752,6 +1752,8 @@ export const arLocale: LocalePlugin = {
     "models.capabilities": "القدرات",
     "models.reasoning": "الاستدلال / التفكير",
     "models.imageInput": "إدخال الصور",
+    "models.imageInputSupported": "يدعم إدخال الصور",
+    "models.imageInputUnsupported": "لا يدعم إدخال الصور",
     "models.modelSpecs": "مواصفات النموذج",
     "models.contextWindow": "نافذة السياق (Tokens)",
     "models.contextForModel": "نافذة السياق لـ {model}",
