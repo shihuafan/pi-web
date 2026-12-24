@@ -113,8 +113,13 @@ export function decodeRequest(protocol: Protocol, body: RecordValue, model: Mode
   fields(body, chat
     ? "model messages tools tool_choice max_tokens max_completion_tokens stream stream_options n parallel_tool_calls reasoning_effort store temperature top_p prompt_cache_key"
     : responses
-      ? "model input instructions tools tool_choice max_output_tokens stream parallel_tool_calls reasoning store temperature top_p prompt_cache_key"
+      ? "model input instructions tools tool_choice max_output_tokens stream parallel_tool_calls reasoning include store temperature top_p prompt_cache_key"
       : "model messages system tools tool_choice max_tokens stream temperature top_p", "request");
+  // Pi's Responses client asks for these alongside reasoning effort. The relay
+  // forwards the effort, but does not expose provider-specific reasoning items.
+  if (body.include != null && array(body.include, "include").some((item) => item !== "reasoning.encrypted_content")) {
+    invalid("Only reasoning.encrypted_content is accepted in include");
+  }
   if (body.store !== undefined && body.store !== false) invalid("Only stateless requests are supported (store: false)");
   if (body.n !== undefined && body.n !== 1) invalid("Only one completion is supported");
   if (body.parallel_tool_calls !== undefined && body.parallel_tool_calls !== true) invalid("Disabling parallel tools is not supported");
@@ -145,7 +150,11 @@ export function decodeRequest(protocol: Protocol, body: RecordValue, model: Mode
   let effort = body.reasoning_effort;
   if (body.reasoning !== undefined) {
     const reasoning = object(body.reasoning, "reasoning");
-    fields(reasoning, "effort", "reasoning");
+    fields(reasoning, "effort summary", "reasoning");
+    const { summary } = reasoning;
+    if (summary != null && summary !== "auto" && summary !== "concise" && summary !== "detailed") {
+      invalid("Unsupported reasoning summary");
+    }
     effort = reasoning.effort;
   }
   if (effort !== undefined && effort !== "none") {
