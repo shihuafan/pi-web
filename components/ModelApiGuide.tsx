@@ -17,13 +17,14 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   </>;
 }
 
-export function ModelApiGuide({ origin, models }: { origin: string; models: string[] }) {
+export function ModelApiGuide({ origin, models }: { origin: string; models: { id: string; publicId: string }[] }) {
   const { t } = useI18n();
   const [endpoint, setEndpoint] = useState<ExampleEndpoint>("chat");
   const [selection, setSelection] = useState("");
   const [language, setLanguage] = useState<"curl" | "python">("curl");
-  const model = models.includes(selection) ? selection : models[0];
-  const example = modelApiExample(origin, endpoint, model ?? "");
+  // Keep the selected row when its public ID changes, including in the copied example.
+  const model = models.find(({ id }) => id === selection) ?? models[0];
+  const example = modelApiExample(origin, endpoint, model?.publicId ?? "");
   const code = example[language];
   const method = endpoint === "models" ? "GET" : "POST";
 
@@ -36,8 +37,8 @@ export function ModelApiGuide({ origin, models }: { origin: string; models: stri
           </select>
         </label>
         {endpoint !== "models" && model && <label><ConfigSectionTitle>{t("i18n.model")}</ConfigSectionTitle>
-          <select className="model-api-input" dir="ltr" value={model} onChange={(event) => setSelection(event.target.value)}>
-            {models.map((id) => <option key={id} value={id}>{id}</option>)}
+          <select className="model-api-input" dir="ltr" value={model.id} onChange={(event) => setSelection(event.target.value)}>
+            {models.map(({ id, publicId }) => <option key={id} value={id}>{publicId}</option>)}
           </select>
         </label>}
       </div>

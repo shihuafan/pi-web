@@ -22,14 +22,16 @@ export function createModelApiAdmin(getModels: (signal: AbortSignal) => Promise<
       }
       const body = await readModelApiBody(request, 8192);
       if (request.method === "PUT") {
-        if (typeof body.id !== "string" || !body.id || typeof body.model !== "string" || !body.model || typeof body.allowed !== "boolean") {
-          throw new ModelApiError(400, "Expected a key ID, a model ID and an allowed boolean");
+        const edit = typeof body.alias === "string" && body.allowed === undefined ? { alias: body.alias }
+          : typeof body.allowed === "boolean" && body.alias === undefined ? { allowed: body.allowed } : null;
+        if (typeof body.id !== "string" || !body.id || typeof body.model !== "string" || !body.model || !edit) {
+          throw new ModelApiError(400, "Expected a key ID, a model ID and either an allowed boolean or an alias string");
         }
         if (readModelApiSettings().environmentModels) throw new ModelApiError(409, "Model allowlist is set by the environment");
-        if (body.allowed && !(await getModels(request.signal)).some(({ id }) => id === body.model)) {
+        if (edit.allowed && !(await getModels(request.signal)).some(({ id }) => id === body.model)) {
           throw new ModelApiError(404, "Model is not available in the global runtime");
         }
-        await setModelApiModel(body.id, body.model, body.allowed);
+        await setModelApiModel(body.id, body.model, edit);
         return reply(readModelApiSettings());
       }
       if (request.method === "POST") {

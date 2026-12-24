@@ -1,10 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { promptCacheRouting } from "./prompt-cache-routing";
 import { isApiRequestAllowed, hasJsonContentType } from "../request-security";
 import { isRecord } from "../is-record";
 import { decodeRequest, ModelApiError, type Protocol } from "./request";
 import { createEventEncoder, encodeMessage, errorBody, type ResponseMeta } from "./response";
-import { authorizedModelIds } from "./settings-store";
+import { authorizedModelRoutes } from "./settings-store";
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const INFERENCE_TIMEOUT_MS = 5 * 60_000;
@@ -15,7 +16,7 @@ function authorize(request: Request) {
   if (!isApiRequestAllowed(request)) throw new ModelApiError(403, "Untrusted request");
   const authorization = request.headers.get("authorization");
   const supplied = authorization ? /^Bearer ([^\s]+)$/i.exec(authorization)?.[1] : request.headers.get("x-api-key");
-  return { allowed: authorizedModelIds(supplied), key: supplied ?? "" };
+  return { routes: authorizedModelRoutes(supplied), key: supplied ?? "" };
 }
 
 // Only explicit client affinity may survive a request. Scope it to the caller
@@ -69,12 +70,10 @@ function failure(protocol: Protocol, error: unknown, signal: AbortSignal) {
 }
 
 export function createModelApi(getRuntime: () => Promise<Runtime>) {
-  async function available(allowed: Set<string>, signal: AbortSignal) {
+  async function available(signal: AbortSignal) {
     const runtime = await getRuntime();
     signal.throwIfAborted();
-    const models = (await runtime.getAvailable(undefined, { signal }))
-      .map((model) => ({ model, id: `${model.provider}/${model.id}` }))
-      .filter(({ id }) => allowed.has(id));
+    const models = await runtime.getAvailable(undefined, { signal });
     signal.throwIfAborted();
     return { runtime, models };
   }
@@ -83,32 +82,40 @@ export function createModelApi(getRuntime: () => Promise<Runtime>) {
     async list(request: Request) {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(INFERENCE_TIMEOUT_MS)]);
       try {
-        const { models } = await available(authorize(request).allowed, signal);
-        return Response.json({ object: "list", data: models.map(({ id, model }) => ({
-          id, object: "model", created: 0, owned_by: model.provider,
-          context_window: model.contextWindow, max_output_tokens: model.maxTokens,
-          input_modalities: model.input, reasoning: model.reasoning,
-        })) }, { headers: noStore });
+        const { routes } = authorize(request);
+        const publicIds = new Map(Array.from(routes, ([id, target]) => [target, id]));
+        const { models } = await available(signal);
+        const data = models.flatMap((model) => {
+          const target = `${model.provider}/${model.id}`;
+          const id = publicIds.get(target);
+          if (!id) return [];
+          return [{ id, object: "model", created: 0, owned_by: id === target ? model.provider : "pi-web",
+            context_window: model.contextWindow, max_output_tokens: model.maxTokens,
+            input_modalities: model.input, reasoning: model.reasoning }];
+        });
+        return Response.json({ object: "list", data }, { headers: noStore });
       } catch (error) { return failure("chat", error, signal); }
     },
     async generate(protocol: Protocol, request: Request) {
       const stop = new AbortController();
       const signal = AbortSignal.any([request.signal, stop.signal, AbortSignal.timeout(INFERENCE_TIMEOUT_MS)]);
       try {
-        const { allowed, key } = authorize(request);
+        const { routes, key } = authorize(request);
         const body = await readModelApiBody(request);
         if (typeof body.model !== "string" || !body.model) throw new ModelApiError(400, "model is required");
-        if (!allowed.has(body.model)) throw new ModelApiError(404, "Model is not available");
-        const cache = cacheOptions(request.headers, body, key, body.model);
-        const { runtime, models } = await available(allowed, signal);
-        const selected = models.find(({ id }) => id === body.model);
+        const target = routes.get(body.model);
+        if (!target) throw new ModelApiError(404, "Model is not available");
+        const cache = cacheOptions(request.headers, body, key, target);
+        const { runtime, models } = await available(signal);
+        const selected = models.find((model) => `${model.provider}/${model.id}` === target);
         if (!selected) throw new ModelApiError(404, "Model is not available");
-        const { context, options, stream, includeUsage } = decodeRequest(protocol, body, selected.model);
+        const { context, options, stream, includeUsage } = decodeRequest(protocol, body, selected);
         const prefix = protocol === "chat" ? "chatcmpl-" : protocol === "messages" ? "msg_" : "resp_";
-        const meta: ResponseMeta = { id: prefix + randomUUID().replaceAll("-", ""), model: selected.id,
+        const meta: ResponseMeta = { id: prefix + randomUUID().replaceAll("-", ""), model: body.model,
           created: Math.floor(Date.now() / 1000), includeUsage };
-        const upstream = runtime.streamSimple(selected.model, context, { ...options, signal,
-          ...cache, timeoutMs: INFERENCE_TIMEOUT_MS });
+        const upstream = runtime.streamSimple(selected, context, { ...options, signal, ...cache,
+          ...(cache.cacheRetention === "none" ? { onPayload: promptCacheRouting(key, target, context.messages) } : {}),
+          timeoutMs: INFERENCE_TIMEOUT_MS });
         if (!stream) {
           const message = await upstream.result();
           signal.throwIfAborted();

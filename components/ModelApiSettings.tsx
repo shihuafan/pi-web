@@ -5,7 +5,10 @@ import { useI18n } from "@/hooks/useI18n";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
 import { readJsonBody, readJsonOrThrow } from "@/lib/fetch-json";
-import { environmentKeyId, type ModelApiCatalogItem, type ModelApiKeyCreated, type ModelApiSettings as Settings } from "@/lib/model-api/settings-types";
+import {
+  environmentKeyId, publicModelId, type ModelApiAccess, type ModelApiCatalogItem,
+  type ModelApiEdit, type ModelApiKeyCreated, type ModelApiSettings as Settings,
+} from "@/lib/model-api/settings-types";
 import { getLastSettingsSelection, setLastSettingsSelection } from "@/lib/settings-navigation";
 import { ModelApiGuide } from "./ModelApiGuide";
 import {
@@ -22,53 +25,98 @@ async function change<T>(method: "PUT" | "POST" | "DELETE", body: object) {
   }));
 }
 
-function KeyModels({ modelIds, catalog, readOnly, busy, onChange }: {
-  modelIds: string[];
+function ModelAliasEditor({ id, access, busy, onSave, onCancel }: {
+  id: string;
+  access: ModelApiAccess;
+  busy: boolean;
+  onSave: (alias: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const current = publicModelId(access, id);
+  const [value, setValue] = useState(current === id ? "" : current);
+  const next = value.trim() || id;
+  const duplicate = access.modelIds.some((other) => other !== id && publicModelId(access, other) === next);
+  return <form className="model-api-row" onSubmit={(event) => {
+    event.preventDefault();
+    if (!busy && !duplicate) onSave(value);
+  }} onKeyDown={(event) => {
+    if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+      event.stopPropagation();
+      if (!busy) onCancel();
+    }
+  }}>
+    <input autoFocus className="model-api-input" dir="ltr" value={value} placeholder={id}
+      aria-label={`${t("modelApi.publicModel")} · ${id}`} aria-invalid={duplicate} disabled={busy}
+      spellCheck={false} maxLength={256} onChange={(event) => setValue(event.target.value)} />
+    {duplicate && <span role="alert">{t("modelApi.duplicateName")}</span>}
+    <ConfigButton type="submit" size="small" variant="primary" disabled={busy || duplicate}>{t("i18n.save")}</ConfigButton>
+    <ConfigButton size="small" disabled={busy} onClick={onCancel}>{t("i18n.cancel")}</ConfigButton>
+  </form>;
+}
+
+function KeyModels({ access, catalog, readOnly, busy, onChange }: {
+  access: ModelApiAccess;
   catalog: ModelApiCatalogItem[] | null;
   readOnly: boolean;
   busy: boolean;
-  onChange: (model: string, allowed: boolean) => void;
+  onChange: (model: string, edit: ModelApiEdit) => Promise<boolean>;
 }) {
   const { t } = useI18n();
+  const { modelIds } = access;
   const [editing, setEditing] = useState(!readOnly && !modelIds.length);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const selected = new Set(modelIds);
   const known = new Map(catalog?.map((model) => [model.id, model]));
   const query = filter.trim().toLowerCase();
-  const available = modelIds.filter((id) => known.has(id));
+  const available = modelIds.filter((id) => known.has(id)).map((id) => ({ id, publicId: publicModelId(access, id) }));
   const visible = editing ? [
-    ...modelIds.filter((id) => !known.has(id)).map((id) => ({ id, name: id })),
-    ...known.values(),
-  ].filter(({ id, name }) => !query || `${name} ${id}`.toLowerCase().includes(query)) : [];
+    ...modelIds.filter((id) => !known.has(id)), ...known.keys(),
+  ].filter((id) => !query || `${known.get(id)?.name ?? ""} ${id} ${publicModelId(access, id)}`.toLowerCase().includes(query)) : modelIds;
 
   return <>
     <section className="model-api-section">
       <div className="model-api-row">
         <ConfigSectionTitle>{t("modelApi.models")} · {catalog ? available.length : modelIds.length}</ConfigSectionTitle>
-        {!readOnly && <ConfigButton size="small" aria-expanded={editing} onClick={() => {
+        {!readOnly && <ConfigButton size="small" disabled={busy || !!renaming} aria-expanded={editing} onClick={() => {
           setEditing(!editing);
           setFilter("");
         }}>{t(editing ? "models.done" : "modelApi.editModels")}</ConfigButton>}
       </div>
       {readOnly && <p className="model-api-note">{t("modelApi.environmentModels")}</p>}
       {catalog === null && <p role="status">{t("i18n.loading")}</p>}
-      {editing ? <>
-        <input className="model-api-input" type="search" aria-label={t("models.enabledFilter")} placeholder={t("chat.filterModels")}
-          value={filter} onChange={(event) => setFilter(event.target.value)} />
-        <div className="model-api-models">
-          {visible.map(({ id, name }) => (
-            <label className="model-api-model" key={id} title={name}>
-              <input type="checkbox" checked={selected.has(id)} disabled={busy}
-                onChange={(event) => onChange(id, event.target.checked)} />
-              <code dir="ltr">{id}</code>
-              {catalog && !known.has(id) && <span className="model-api-note">{t("modelApi.unavailable")}</span>}
-            </label>
-          ))}
-          {catalog && !visible.length && <p className="model-api-note">{t(query ? "chat.noMatchingModels" : "chat.noAvailableModels")}</p>}
-        </div>
-      </> : <div className="model-api-chips">
-        {modelIds.map((id) => <code key={id} dir="ltr">{id}{catalog && !known.has(id) && ` · ${t("modelApi.unavailable")}`}</code>)}
-      </div>}
+      {editing && <input className="model-api-input" type="search" aria-label={t("models.enabledFilter")} placeholder={t("chat.filterModels")}
+        disabled={!!renaming} value={filter} onChange={(event) => setFilter(event.target.value)} />}
+      {visible.length > 0 ? <div className="model-api-models">
+        <table aria-label={t("modelApi.models")}>
+          <thead><tr><th scope="col">{t("modelApi.actualModel")}</th><th scope="col">{t("modelApi.publicModel")}</th></tr></thead>
+          <tbody>{visible.map((id) => {
+            const publicId = publicModelId(access, id);
+            const model = <code dir="ltr" title={known.get(id)?.name}>{id}</code>;
+            return <tr key={id}>
+              <td>
+                {editing ? <label>
+                  <input type="checkbox" checked={selected.has(id)} disabled={busy || !!renaming}
+                    onChange={(event) => void onChange(id, { allowed: event.target.checked })} />
+                  {model}
+                </label> : model}
+                {catalog && !known.has(id) && <span className="model-api-note"> · {t("modelApi.unavailable")}</span>}
+              </td>
+              <td>{renaming === id ? (
+                <ModelAliasEditor id={id} access={access} busy={busy} onCancel={() => setRenaming(null)}
+                  onSave={async (alias) => { if (await onChange(id, { alias })) setRenaming(null); }} />
+              ) : selected.has(id) ? (
+                <div className="model-api-row">
+                  <code dir="ltr">{publicId}</code>
+                  {!readOnly && <ConfigButton size="small" disabled={busy || !!renaming} aria-label={`${t("i18n.rename")} ${id}`}
+                    onClick={() => setRenaming(id)}>{t("i18n.rename")}</ConfigButton>}
+                </div>
+              ) : "—"}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div> : catalog && <p className="model-api-note">{t(query ? "chat.noMatchingModels" : "chat.noAvailableModels")}</p>}
     </section>
     {catalog && <ModelApiGuide origin={window.location.origin} models={available} />}
   </>;
@@ -117,8 +165,8 @@ export function ModelApiSettings({ onClose }: { onClose: () => void }) {
   async function run(operation: () => Promise<void>) {
     setBusy(true);
     setError("");
-    try { await operation(); }
-    catch (error) { setError(errorMessage(error)); }
+    try { await operation(); return true; }
+    catch (error) { setError(errorMessage(error)); return false; }
     finally { setBusy(false); }
   }
 
@@ -144,7 +192,7 @@ export function ModelApiSettings({ onClose }: { onClose: () => void }) {
 
   const keys = [
     ...settings.keys,
-    ...(settings.environmentKey ? [{ id: environmentKeyId, name: "PI_WEB_MODEL_API_KEY", prefix: "", modelIds: settings.modelIds }] : []),
+    ...(settings.environmentKey ? [{ id: environmentKeyId, name: "PI_WEB_MODEL_API_KEY", prefix: "", modelIds: settings.modelIds, aliases: settings.aliases }] : []),
   ];
   // An empty selection is the add pane. A deleted or missing selection falls back to the first key.
   const active = selectedId === "" ? undefined : keys.find(({ id }) => id === selectedId) ?? keys[0];
@@ -220,9 +268,9 @@ export function ModelApiSettings({ onClose }: { onClose: () => void }) {
                 </div>
               </div>}
               {catalogError && <p role="alert">{t("modelApi.catalogError")}</p>}
-              <KeyModels modelIds={active.modelIds} catalog={catalog} readOnly={settings.environmentModels} busy={busy}
-                onChange={(model, allowed) => void run(async () => {
-                  setSettings(await change<Settings>("PUT", { id: active.id, model, allowed }));
+              <KeyModels access={active} catalog={catalog} readOnly={settings.environmentModels} busy={busy}
+                onChange={(model, edit) => run(async () => {
+                  setSettings(await change<Settings>("PUT", { id: active.id, model, ...edit }));
                 })} />
             </>}
           </ConfigDetailStack>
