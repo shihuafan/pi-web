@@ -140,6 +140,10 @@ npx @agegr/pi-web@latest
 - **pi plugins**: plugins written for the pi CLI work as they are. How to install them, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md).
 - **Integration hooks**: apps that embed Pi Web can replace the session row's context menu, and server-side pi extensions can keep a session from idle shutdown; see [Integration Hooks](./docs/integrations.md).
 
+## Model API
+
+Optionally [export selected Pi models over HTTP](./docs/model-api.md) using OpenAI Chat Completions, OpenAI Responses or Anthropic Messages. The API is disabled by default; manage client API keys and each key's model allowlist under Settings → Model API after signing in.
+
 ## Development
 
 ```bash

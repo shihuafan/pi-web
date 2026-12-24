@@ -730,6 +730,142 @@
   min-width: 0;
 }
 
+.config-sidebar-item.model-api-key {
+  height: 46px;
+  text-align: start;
+}
+
+.model-api-key-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-api-key-info code,
+.model-api-key .config-sidebar-group-count {
+  color: var(--text-dim);
+  font: 11px/1.4 var(--font-mono);
+}
+
+.model-api-detail {
+  overflow-wrap: anywhere;
+}
+
+.model-api-detail .config-detail-header-info {
+  flex-wrap: wrap;
+}
+
+.model-api-note {
+  color: var(--text-muted);
+}
+
+.model-api-detail [role="alert"] {
+  color: var(--danger);
+}
+
+.model-api-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.model-api-guide {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.model-api-guide-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
+}
+
+.model-api-guide-options label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 4px;
+}
+
+.model-api-example,
+.model-api-secret {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+}
+
+.model-api-example pre {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.model-api-detail code {
+  font: 12px/1.6 var(--font-mono);
+}
+
+.model-api-models,
+.model-api-chips {
+  max-height: 164px;
+  overflow-y: auto;
+}
+
+.model-api-chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.model-api-chips code {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+
+.model-api-model,
+.model-api-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-api-model {
+  padding: 5px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.model-api-model:hover {
+  background: var(--bg-hover);
+}
+
+.model-api-model input {
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.model-api-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.model-api-row .model-api-input {
+  flex: 1 1 120px;
+}
+
+.model-api-input {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  color: var(--text);
+  background: var(--bg);
+}
+
 .config-detail-stack.is-fill {
   min-height: 100%;
 }

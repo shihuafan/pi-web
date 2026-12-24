@@ -34,6 +34,7 @@ import {
   setThinkingExpandedByDefault,
 } from "@/lib/thinking-expansion-preference";
 import { ModelsConfig } from "./ModelsConfig";
+import { ModelApiSettings } from "./ModelApiSettings";
 import { setupPushSubscription } from "@/lib/push-client";
 import { setNotificationPreference, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import { SkillsConfig } from "./SkillsConfig";
@@ -760,6 +761,7 @@ export function SettingsPanel({
   const sections: { id: SettingsSection; label: string; requiresProject: boolean }[] = ([
     { id: "general", label: t("settings.general") },
     { id: "models", label: t("common.models") },
+    { id: "model-api", label: t("modelApi.title") },
     { id: "skills", label: t("common.skills") },
     { id: "agents", label: t("common.agents") },
     { id: "plugins", label: t("common.plugins") },
@@ -958,6 +960,10 @@ export function SettingsPanel({
           <ConfigDetailNavigationContext.Provider value={detailNavigation}>
           {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} />)}
           {sectionHost("models", <ModelsConfig embedded cwd={cwd} onClose={onClose} onDirtyChange={reportModelsDirty} initialTarget={initialSection === "models" ? modelsTarget : null} />)}
+          {/* Drop the one-time key and reload the global catalog on re-entry. */}
+          {section === "model-api" && phone.level !== "home" && sectionHost("model-api",
+            <ModelApiSettings onClose={onClose} />
+          )}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}
           {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} trust={projectTrust} onClose={onClose} />)}
