@@ -1326,7 +1326,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     setUploadPhase("uploading");
 
     try {
-      const { status, data } = await uploadFiles(directory, items, strategy, setUploadProgress);
+      const { status, data } = await uploadFiles(directory, items, strategy, (progress) => {
+        if (typeof progress === "number") setUploadProgress(progress);
+      });
       if (status === 409 && data.conflicts?.length) {
         askConflictRef.current({ directory, items, conflicts: data.conflicts, nonReplaceable: data.nonReplaceable ?? [], notes });
         return;

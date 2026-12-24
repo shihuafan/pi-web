@@ -3,6 +3,7 @@ import {
   isBase64ImageWithinLimits,
 } from "./image-attachments";
 import { getBrowserStorage } from "./browser-storage";
+import { mergeChatFiles, splitChatFiles, type ChatFileAttachment } from "./composer-files";
 import {
   MAX_SESSION_REFERENCES,
   type SessionReferenceTarget,
@@ -19,6 +20,7 @@ export interface ChatDraft {
   /** Quoted sessions, kept in memory only, like the images: a chip that comes
    *  back after a reload would name a token the stored text never went through. */
   references?: SessionReferenceTarget[];
+  files?: ChatFileAttachment[];
 }
 
 const drafts = new Map<string, ChatDraft>();
@@ -220,11 +222,12 @@ function cloneDraft(draft: ChatDraft): ChatDraft {
   };
   // Only when there are references: a draft's shape stays what callers wrote.
   if (draft.references?.length) copy.references = draft.references.map((reference) => ({ ...reference }));
+  if (draft.files?.length) copy.files = draft.files.map((file) => ({ ...file }));
   return copy;
 }
 
 function isEmptyDraft(draft: ChatDraft): boolean {
-  return !draft.value && draft.images.length === 0 && !draft.references?.length;
+  return !draft.value && draft.images.length === 0 && !draft.references?.length && !draft.files?.length;
 }
 
 export function getDraft(key: string): ChatDraft | null {
@@ -303,14 +306,17 @@ export function restoreDraftSubmission(
   images?: ChatDraftImage[],
 ): ChatDraft {
   const current = getDraft(key) ?? { value: "", images: [] };
+  const submission = splitChatFiles(text);
   const restored = mergeRestoredSubmissionDraft(
-    text,
+    submission.text,
     images,
     current.value,
     current.images,
     undefined,
     current.references,
   );
+  const files = mergeChatFiles(submission.files, current.files);
+  if (files.length) restored.files = files;
   setDraft(key, restored);
   return restored;
 }
@@ -340,6 +346,8 @@ export function rekeyDraft(
         previous.references,
       )
     : previous;
+  const files = mergeChatFiles(next?.files, previous.files);
+  if (files.length) merged.files = files;
   setDraft(nextKey, merged);
   return cloneDraft(merged);
 }

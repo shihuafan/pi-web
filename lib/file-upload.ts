@@ -160,6 +160,14 @@ export function prepareUploadDestination(directory: string, uploadPath: string):
   return path.join(current, segments[segments.length - 1]);
 }
 
+/** Reserve a separate batch so two chat drops with the same names keep both copies. */
+export function createChatUploadBatch(directory: string): string {
+  const storage = ".pi/storage";
+  const parent = path.dirname(prepareUploadDestination(directory, `${storage}/placeholder`));
+  const batch = fs.mkdtempSync(path.join(parent, "upload-"));
+  return `${storage}/${path.basename(batch)}`;
+}
+
 function replaceableMode(destination: string, stat: fs.Stats): number {
   if (!stat.isFile() || stat.isSymbolicLink()) {
     throw new Error("Cannot replace a directory or symbolic link");

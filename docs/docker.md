@@ -122,6 +122,8 @@ Pi Web can invoke tools, run shell commands, edit project files, and access the 
 
 The mounted workspace is writable by the agent. Only mount directories you intend Pi Web to access. Keep the writable agent directory and provider credentials private.
 
+Files dropped into chat are saved in the session's working directory under `.pi/storage/`; top-level images still attach to the prompt. Keep the workspace mount writable and persistent, and add `/.pi/storage/` to your project's Git ignore rules if you don't want to track chat uploads. If a drop is recognized but returns HTTP 413, check the reverse proxy's body limit (for example, `client_max_body_size 128m;` in Nginx). Pi Web allows 100 MiB of files per request, plus multipart overhead.
+
 ## Released images
 
 Pushing a `v*` release tag makes the Release workflow (`.github/workflows/publish.yml`) publish `linux/amd64` and `linux/arm64` images to GHCR, next to the npm package: `ghcr.io/agegr/pi-web:<version>`, `:<major>.<minor>` and `:latest`. It uses the built-in `GITHUB_TOKEN`, so no registry secret is needed.

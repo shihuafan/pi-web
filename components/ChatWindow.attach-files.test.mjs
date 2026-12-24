@@ -3,7 +3,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-const { attachFilesToChat, dropIntoChat } = await jiti.import("../lib/chat-drop.ts");
+const { attachFilesToChat, dropIntoChat, uploadDroppedItems } = await jiti.import("../lib/chat-drop.ts");
 
 const photo = new File(["x"], "photo.png", { type: "image/png" });
 const report = new File(["x"], "report.pdf", { type: "application/pdf" });
@@ -11,13 +11,14 @@ const log = new File(["x"], "server.log", { type: "" });
 
 /** Runs ChatWindow's real drop path, as the composer's attach button or a drop does. */
 async function drop(items, { cwd = "/project", response } = {}) {
-  const calls = { images: [], uploads: [], mentions: [], notices: [], refreshed: 0 };
+  const calls = { images: [], uploads: [], files: [], notices: [], refreshed: 0 };
   const target = {
     cwd,
     composerRef: {
       current: {
         addImages: (images) => calls.images.push(...images),
-        insertText: (text) => calls.mentions.push(text),
+        addFiles: (files) => calls.files.push(...files),
+        insertText: () => assert.fail("an upload must not change the draft text"),
       },
     },
     addNotice: (notice) => calls.notices.push([notice.type, notice.message]),
@@ -55,15 +56,17 @@ function folder(name, children) {
 
 test("the attach button sends picked files down the chat drop path (#1101)", async () => {
   const mixed = await attach([photo, report, log], {
-    response: { status: 207, data: { uploaded: ["report.pdf"], skipped: ["server.log"] } },
+    response: { status: 207, data: { relativeDirectory: ".pi/storage/upload-AbCdEf", uploaded: ["report.pdf"],
+      errors: [{ name: "server.log", error: "Disk full" }] } },
   });
-  // Images attach to the prompt; the rest are uploaded like a drop: never replacing a file, then mentioned.
+  // Images attach to the prompt; only successfully stored files get chips.
   assert.deepEqual(mixed.images, [photo]);
-  assert.deepEqual(mixed.uploads, [["/project", ["report.pdf", "server.log"], "skip"]]);
-  assert.deepEqual(mixed.mentions, ["report.pdf server.log "]);
+  assert.deepEqual(mixed.uploads, [["/project", ["report.pdf", "server.log"], "chat"]]);
+  assert.deepEqual(mixed.files, [{ path: ".pi/storage/upload-AbCdEf/report.pdf", isDir: false }]);
+
   assert.deepEqual(mixed.notices, [
     ["success", 'chat.dropUploaded {"count":1}'],
-    ["warning", 'chat.dropAlreadyExists {"names":"server.log"}'],
+    ["error", 'chat.dropFailed {"message":"server.log: Disk full"}'],
   ]);
   assert.equal(mixed.refreshed, 1);
 
@@ -83,12 +86,62 @@ test("without a working directory, picked files behave like a drop there (#1101)
 test("a dropped folder uploads with its subfolders and is mentioned once (#1786)", async () => {
   const entry = folder("data", { "a.csv": report, sub: { "b.csv": log }, ".DS_Store": log, "photo.png": photo });
   const calls = await drop([{ kind: "folder", name: "data", entry }, { kind: "file", file: photo }], {
-    response: { status: 200, data: { uploaded: ["data/a.csv", "data/sub/b.csv", "data/photo.png"], skipped: [] } },
+    response: { status: 200, data: { relativeDirectory: ".pi/storage/upload-AbCdEf", uploaded: ["data/a.csv", "data/sub/b.csv", "data/photo.png"] } },
   });
   // A top-level image still attaches; one inside the folder is part of the folder.
   assert.deepEqual(calls.images, [photo]);
-  assert.deepEqual(calls.uploads, [["/project", ["data/a.csv", "data/sub/b.csv", "data/photo.png"], "skip"]]);
-  assert.deepEqual(calls.mentions, ["data/ "]);
+  assert.deepEqual(calls.uploads, [["/project", ["data/a.csv", "data/sub/b.csv", "data/photo.png"], "chat"]]);
+  assert.deepEqual(calls.files, [{ path: ".pi/storage/upload-AbCdEf/data", isDir: true }]);
+});
+
+test("a slow upload reports progress immediately and does not insert a path into a different chat", async () => {
+  const states = [];
+  const files = [];
+  const notices = [];
+  let current = true;
+  let resolveUpload;
+  let progress;
+  const pending = uploadDroppedItems([{ kind: "file", file: report }], {
+    cwd: "/project",
+    composerRef: { current: { addFiles: (items) => files.push(...items) } },
+    addNotice: (notice) => notices.push(notice),
+    t: (key) => key,
+    isCurrent: () => current,
+    onUploadProgress: (_id, state) => states.push(state),
+    upload: (_cwd, _items, _mode, onProgress) => {
+      progress = onProgress;
+      return new Promise((resolve) => { resolveUpload = resolve; });
+    },
+  });
+  assert.deepEqual(states, ["checking"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(states, ["checking", "preparing"]);
+  progress("uploading");
+  progress(42);
+  progress(100);
+  assert.deepEqual(states, ["checking", "preparing", "uploading", 42, 100]);
+  assert.deepEqual(files, []);
+  current = false;
+  resolveUpload({ status: 200, data: { uploaded: ["report.pdf"], relativeDirectory: ".pi/storage/upload-AbCdEf" } });
+  await pending;
+  assert.deepEqual(states, ["checking", "preparing", "uploading", 42, 100, null]);
+  assert.deepEqual(files, []);
+  assert.deepEqual(notices, [{ type: "success", message: "chat.dropUploaded" }]);
+});
+
+test("a failed upload removes its progress and does not insert a path", async () => {
+  const states = [];
+  const notices = [];
+  await uploadDroppedItems([{ kind: "file", file: report }], {
+    cwd: "/project",
+    composerRef: { current: { addFiles: () => assert.fail("attaching a failed upload") } },
+    addNotice: (notice) => notices.push(notice),
+    t: (key) => key,
+    onUploadProgress: (_id, state) => states.push(state),
+    upload: async () => ({ status: 413, data: {} }),
+  });
+  assert.deepEqual(states, ["checking", "preparing", null]);
+  assert.deepEqual(notices, [{ type: "error", message: "chat.dropFailed" }]);
 });
 
 test("a drop over the upload limit is refused before anything is sent (#1786)", async () => {

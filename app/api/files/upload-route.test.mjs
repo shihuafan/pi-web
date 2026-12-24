@@ -34,10 +34,46 @@ async function upload(directory, strategy = "overwrite", names = ["important.txt
   const form = new FormData();
   for (const name of names) form.append("files", new File([contents], name));
   for (const uploadPath of paths) form.append("paths", uploadPath);
-  return POST(new NextRequest(`http://localhost/api/files/${encoded}?type=upload&conflict=${strategy}`, {
+  const mode = strategy === "chat" ? "destination=chat" : `conflict=${strategy}`;
+  return POST(new NextRequest(`http://localhost/api/files/${encoded}?type=upload&${mode}`, {
     method: "POST", headers: { host: "localhost" }, body: form,
   }), { params: Promise.resolve({ path: encoded.split("/").map(decodeURIComponent) }) });
 }
+
+test("chat uploads are kept under cwd storage, preserving folders and duplicate names across batches", async () => {
+  const { directory, destination } = fixture();
+  const first = await upload(directory, "chat", ["important.txt", "row.csv"], "first", ["important.txt", "data/sub/row.csv"]);
+  const second = await upload(directory, "chat", ["important.txt"], "second");
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  const a = await first.json();
+  const b = await second.json();
+  assert.match(a.relativeDirectory, /^\.pi\/storage\/upload-[a-zA-Z0-9]+$/);
+  assert.notEqual(a.relativeDirectory, b.relativeDirectory);
+  assert.deepEqual(a.uploaded, ["important.txt", "data/sub/row.csv"]);
+  assert.equal(fs.readFileSync(path.join(directory, a.relativeDirectory, "data/sub/row.csv"), "utf8"), "first");
+  assert.equal(fs.readFileSync(path.join(directory, a.relativeDirectory, "important.txt"), "utf8"), "first");
+  assert.equal(fs.readFileSync(path.join(directory, b.relativeDirectory, "important.txt"), "utf8"), "second");
+  assert.equal(fs.readFileSync(destination, "utf8"), "original contents");
+});
+
+test("chat uploads do not follow symlinks or create storage for unauthorized or malformed requests", async () => {
+  const { directory } = fixture();
+  const outside = fs.mkdtempSync(path.join(base, "chat-outside-"));
+  assert.equal((await upload(outside, "chat")).status, 403);
+  assert.equal((await upload(directory, "chat", ["ok.txt"], "contents", ["../ok.txt"])).status, 400);
+  assert.equal(fs.existsSync(path.join(directory, ".pi")), false);
+  for (const segment of [".pi", ".pi/storage"]) {
+    const link = path.join(directory, segment);
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(outside, link, process.platform === "win32" ? "junction" : "dir");
+    const response = await upload(directory, "chat");
+    assert.equal(response.ok, false);
+    assert.match((await response.json()).error, /not a folder/);
+    assert.deepEqual(fs.readdirSync(outside), []);
+    fs.unlinkSync(link);
+  }
+});
 
 for (const partial of [false, true]) {
   test(`failed overwrite preserves original and cleans staging (partial write: ${partial})`, async (t) => {

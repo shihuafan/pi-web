@@ -10,7 +10,8 @@ import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 function draggedKind(e: React.DragEvent): "session" | "entry" | "files" | null {
   if (e.dataTransfer.types.includes(SESSION_DRAG_MIME)) return "session";
   if (e.dataTransfer.types.includes(FILE_ENTRY_DRAG_MIME)) return "entry";
-  return Array.from(e.dataTransfer.items).some((item) => item.kind === "file") ? "files" : null;
+  // Browsers can expose the Files type before populating the item list.
+  return e.dataTransfer.types.includes("Files") || Array.from(e.dataTransfer.items ?? []).some((item) => item.kind === "file") ? "files" : null;
 }
 
 /**
@@ -21,7 +22,7 @@ function draggedKind(e: React.DragEvent): "session" | "entry" | "files" | null {
  */
 export function droppedItems(dataTransfer: DataTransfer): DroppedItem[] {
   const items: DroppedItem[] = [];
-  for (const item of Array.from(dataTransfer.items)) {
+  for (const item of Array.from(dataTransfer.items ?? [])) {
     if (item.kind !== "file") continue;
     const entry = item.webkitGetAsEntry?.();
     if (entry?.isDirectory) {

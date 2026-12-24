@@ -41,6 +41,7 @@ import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
 import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
+import { chatFileName, mergeChatFiles, splitChatFiles, withChatFiles, type ChatFileAttachment } from "@/lib/composer-files";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
 import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
@@ -179,6 +180,7 @@ export interface ChatInputHandle {
   insertText: (text: string) => void;
   /** Add a quoted session's chip: the sidebar's "Insert into chat", a dragged row, or the picker. */
   addSessionReference: (reference: SessionReferenceTarget) => void;
+  addFiles: (files: ChatFileAttachment[]) => void;
   /** An extension's `setEditorText()`: the draft becomes `text`, as pi's editor `setText()` does (undoable). */
   setText: (text: string) => void;
   /** An extension's `pasteToEditor()`: `text` at the caret as typed, like a paste. */
@@ -488,8 +490,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const [attachedReferences, setAttachedReferences] = useState<SessionReferenceTarget[]>(() => (
     draftKey ? getDraft(draftKey)?.references ?? [] : []
   ));
+  const [attachedFiles, setAttachedFiles] = useState<ChatFileAttachment[]>(() => draftKey ? getDraft(draftKey)?.files ?? [] : []);
   const trimmedValue = value.trimStart();
-  const bashMode = attachedImages.length === 0 && attachedReferences.length === 0 && trimmedValue.startsWith("!");
+  const bashMode = attachedImages.length === 0 && attachedReferences.length === 0 && attachedFiles.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
   const [argumentCompletions, setArgumentCompletions] = useState<Array<{ value: string; label: string; description?: string }>>([]);
   const argumentCompletionsRef = useRef(argumentCompletions);
@@ -556,6 +559,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const valueRef = useRef(value);
   const attachedImagesRef = useRef(attachedImages);
   const attachedReferencesRef = useRef(attachedReferences);
+  const attachedFilesRef = useRef(attachedFiles);
+  const updateFiles = useCallback((files: ChatFileAttachment[]) => {
+    attachedFilesRef.current = files;
+    setAttachedFiles(files);
+  }, []);
   const pendingImageCountRef = useRef(0);
   valueRef.current = value;
   attachedImagesRef.current = attachedImages;
@@ -589,6 +597,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useImperativeHandle(ref, () => ({
     addSessionReference,
+    addFiles(files: ChatFileAttachment[]) {
+      updateFiles(mergeChatFiles(attachedFilesRef.current, files));
+    },
     setText(text: string) {
       const ta = textareaRef.current;
       if (!ta) {
@@ -635,9 +646,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     replaceMessage(message: UserMessage) {
       const ta = textareaRef.current;
       const current = ta ? ta.value : value;
-      if (!canRestoreUserMessage(current, attachedImagesRef.current.length, pendingImageCountRef.current)) return;
+      if (attachedFilesRef.current.length || !canRestoreUserMessage(current, attachedImagesRef.current.length, pendingImageCountRef.current)) return;
 
-      const restoredText = getUserMessageText(message);
+      const { text: restoredText, files } = splitChatFiles(getUserMessageText(message));
+      updateFiles(files);
       const restoredImages = draftImagesToAttachedImages(getUserMessageDraftImages(message));
       valueRef.current = restoredText;
       attachedImagesRef.current = restoredImages;
@@ -662,7 +674,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const current = ta ? ta.value : value;
       // Mirrors the TUI's queue restore: queued text first, then whatever
       // the user already typed, separated by a blank line.
-      const combined = [text, current].filter((t) => t.trim()).join("\n\n");
+      const recalled = splitChatFiles(text);
+      if (recalled.files.length) updateFiles(mergeChatFiles(recalled.files, attachedFilesRef.current));
+      const combined = [recalled.text, current].filter((t) => t.trim()).join("\n\n");
       valueRef.current = combined;
       setValue(combined);
       setAtQuery(null);
@@ -685,6 +699,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const currentDraft = {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        references: attachedReferencesRef.current,
+        files: attachedFilesRef.current,
       };
       const moved = rekeyStoredDraft(previousKey, nextKey, currentDraft) ?? { value: "", images: [] };
       const unchanged = moved.value === currentDraft.value
@@ -694,6 +710,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           && image.mimeType === currentDraft.images[index]?.mimeType
         ));
       draftKeyRef.current = nextKey;
+      updateFiles(moved.files ?? []);
+      const movedReferences = moved.references ?? [];
+      attachedReferencesRef.current = movedReferences;
+      setAttachedReferences(movedReferences);
       if (unchanged) return;
 
       const movedImages = draftImagesToAttachedImages(moved.images);
@@ -720,19 +740,25 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const storedDraft = !targetsCurrentComposer && destinationDraftKey
         ? getDraft(destinationDraftKey)
         : null;
+      const submission = splitChatFiles(text);
       const restoredDraft = mergeRestoredSubmissionDraft(
-        text,
+        submission.text,
         images,
         targetsCurrentComposer ? valueRef.current : (storedDraft?.value ?? ""),
         targetsCurrentComposer
           ? attachedImagesRef.current.map(imageToDraftImage)
           : (storedDraft?.images ?? []),
+        undefined,
+        targetsCurrentComposer ? attachedReferencesRef.current : storedDraft?.references,
       );
+      const files = mergeChatFiles(submission.files, targetsCurrentComposer ? attachedFilesRef.current : storedDraft?.files);
+      if (files.length) restoredDraft.files = files;
       // The first optimistic message switches ChatWindow out of its empty-state
       // layout and remounts this component. Persist synchronously so recovery is
       // not lost if this instance is the one being unmounted.
       if (destinationDraftKey) setDraft(destinationDraftKey, restoredDraft);
       if (!targetsCurrentComposer) return;
+      updateFiles(files);
       const restoredImages = images?.length
         ? [
             ...draftImagesToAttachedImages(images).slice(
@@ -747,7 +773,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       valueRef.current = restoredDraft.value;
       attachedImagesRef.current = restoredImages;
       setValue((current) => {
-        const restored = mergeRestoredSubmissionText(text, current);
+        const restored = mergeRestoredSubmissionText(submission.text, current);
         valueRef.current = restored;
         return restored;
       });
@@ -897,12 +923,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (draftKey) clearDraft(draftKey);
     if (draftKeyRef.current && draftKeyRef.current !== draftKey) clearDraft(draftKeyRef.current);
     clearImages();
+    updateFiles([]);
     attachedReferencesRef.current = [];
     setAttachedReferences([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-  }, [clearImages, draftKey]);
+  }, [clearImages, draftKey, updateFiles]);
 
   useEffect(() => {
     if (!draftKey || draftKeyRef.current !== draftKey) return;
@@ -910,8 +937,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       value,
       images: attachedImages.map(imageToDraftImage),
       references: attachedReferences,
+      files: attachedFiles,
     });
-  }, [attachedImages, attachedReferences, draftKey, value]);
+  }, [attachedFiles, attachedImages, attachedReferences, draftKey, value]);
 
   useEffect(() => {
     const previousDraftKey = draftKeyRef.current;
@@ -921,6 +949,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       setDraft(previousDraftKey, {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        references: attachedReferencesRef.current,
+        files: attachedFilesRef.current,
       });
     }
 
@@ -936,6 +966,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     const nextValue = draft?.value ?? "";
     const nextImages = draftImagesToAttachedImages(draft?.images);
     const nextReferences = draft?.references ?? [];
+    updateFiles(draft?.files ?? []);
     valueRef.current = nextValue;
     attachedImagesRef.current = nextImages;
     attachedReferencesRef.current = nextReferences;
@@ -948,7 +979,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       prev.forEach(revokeImagePreview);
       return nextImages;
     });
-  }, [draftKey]);
+  }, [draftKey, updateFiles]);
 
   const resizeTextarea = useCallback(() => {
     const ta = textareaRef.current;
@@ -1019,6 +1050,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   const runBuiltinCommand = useCallback((msg: string): Promise<boolean> => runLockedBuiltinCommand(msg, {
     attachedImageCount: attachedImages.length,
+    hasAttachedFiles: () => attachedFilesRef.current.length > 0,
     onBuiltinCommand,
     builtinCommandPendingRef,
     setBuiltinCommandPending,
@@ -1035,6 +1067,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     value,
     attachedImages,
     attachedReferencesRef,
+    attachedFilesRef,
     onAudioUnlock,
     isStreaming,
     runBuiltinCommand,
@@ -1069,7 +1102,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     ? t(slashQuery ? "chat.match" : "chat.command")
     : t(slashQuery ? "chat.matches" : "chat.commands", { count: filteredSlashCommands.length });
   const hasInputText = Boolean(value.trim());
-  const canQueueStreamingMessage = hasInputText || attachedImages.length > 0 || attachedReferences.length > 0;
+  const canQueueStreamingMessage = hasInputText || attachedImages.length > 0 || attachedReferences.length > 0 || attachedFiles.length > 0;
   const stackedComposer = stacksComposerLayout(compact, isMobile, isStreaming);
   // Warn when images are attached but the selected model is known not to accept
   // image input (#584), including a resolved default. Unknown models stay silent.
@@ -1467,14 +1500,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const sendToSideChat = useCallback(() => {
     const text = value.trim();
     if (!text || attachedImages.length || !onSideChat) return;
+    const message = withChatFiles(withSessionReferences(text, attachedReferencesRef.current), attachedFilesRef.current);
     clearInput();
-    onSideChat(withSessionReferences(text, attachedReferencesRef.current));
+    onSideChat(message);
   }, [value, attachedImages, onSideChat, clearInput]);
 
   const sendQueued = useCallback((mode: "steer" | "followup") => queueDraft(mode, {
     value,
     attachedImages,
     attachedReferencesRef,
+    attachedFilesRef,
     onAudioUnlock,
     runBuiltinCommand,
     clearInput,
@@ -2041,6 +2076,21 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     <line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" />
                   </svg>
                 </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {attachedFiles.length > 0 && (
+          <div className="mb-1.5 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+            {attachedFiles.map((file) => (
+              <span key={file.path} title={file.path} className="flex max-w-[260px] items-center gap-1 rounded-md border border-border bg-bg-panel px-2 py-1 text-xs text-text">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-text-muted" aria-hidden="true">
+                  {file.isDir ? <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /> : <path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7" />}
+                </svg>
+                <span className="min-w-0 truncate" dir="auto">{chatFileName(file)}</span>
+                <button type="button" aria-label={`${t("chat.removeReference")} ${chatFileName(file)}`} title={t("chat.removeReference")}
+                  className="ml-1 inline-flex size-5 shrink-0 items-center justify-center rounded text-text-muted hover:bg-bg-hover hover:text-text"
+                  onClick={() => updateFiles(attachedFilesRef.current.filter((item) => item.path !== file.path))}>×</button>
               </span>
             ))}
           </div>
@@ -2672,7 +2722,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           ) : (
             <button
               onClick={handleSend}
-              disabled={!value.trim() && !attachedImages.length}
+              disabled={!canQueueStreamingMessage}
               title={t("chat.send")}
               aria-label={t("chat.send")}
               style={{
@@ -2681,15 +2731,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
                 // Mobile: icon-only so the placeholder and draft keep the width.
                 ...(isMobile ? { width: 36, height: 36, padding: 0 } : { padding: "7px 14px" }),
-                background: (value.trim() || attachedImages.length) ? "var(--accent)" : "var(--bg-panel)",
+                background: canQueueStreamingMessage ? "var(--accent)" : "var(--bg-panel)",
                 border: "none",
                 borderRadius: 8,
-                color: (value.trim() || attachedImages.length) ? "var(--accent-contrast)" : "var(--text-dim)",
-                cursor: (value.trim() || attachedImages.length) ? "pointer" : "not-allowed",
+                color: canQueueStreamingMessage ? "var(--accent-contrast)" : "var(--text-dim)",
+                cursor: canQueueStreamingMessage ? "pointer" : "not-allowed",
                 fontSize: 13,
                 fontWeight: 600,
                 letterSpacing: "-0.01em",
-                boxShadow: (value.trim() || attachedImages.length) ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
+                boxShadow: canQueueStreamingMessage ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
                 transition: "background 0.15s, box-shadow 0.15s",
               }}
             >

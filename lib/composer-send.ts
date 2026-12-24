@@ -3,6 +3,7 @@ import type { AttachedImage } from "./composer-images";
 import { canRunBuiltinSlashCommandWhileStreaming, offersBuiltinSlashCommandWhileStreaming } from "./composer-slash-commands";
 import { isBareMcpCommand } from "./mcp-command";
 import { withSessionReferences, type SessionReferenceTarget } from "./session-reference-target";
+import { withChatFiles, type ChatFileAttachment } from "./composer-files";
 
 // What the composer does with its draft when it is sent: a built-in slash command runs with the
 // composer locked, a message goes to the agent, and while a run streams it is steered or queued
@@ -18,6 +19,7 @@ export function canClearBuiltinCommandInput(message: string, imageCount: number,
 
 export interface BuiltinCommandComposer {
   attachedImageCount: number;
+  hasAttachedFiles?: () => boolean;
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
   builtinCommandPendingRef: Ref<boolean>;
   setBuiltinCommandPending: (pending: boolean) => void;
@@ -39,10 +41,10 @@ export interface BuiltinCommandComposer {
  */
 export async function runLockedBuiltinCommand(msg: string, composer: BuiltinCommandComposer): Promise<boolean> {
   const {
-    attachedImageCount, onBuiltinCommand, builtinCommandPendingRef, setBuiltinCommandPending, builtinCommandFocusRef,
+    attachedImageCount, hasAttachedFiles, onBuiltinCommand, builtinCommandPendingRef, setBuiltinCommandPending, builtinCommandFocusRef,
     textareaRef, draftKeyRef, valueRef, attachedImagesRef, clearInput, holdStoredDraft,
   } = composer;
-  if (attachedImageCount || !msg.startsWith("/") || !onBuiltinCommand) return false;
+  if (attachedImageCount || hasAttachedFiles?.() || !msg.startsWith("/") || !onBuiltinCommand) return false;
   if (builtinCommandPendingRef.current) return true;
   builtinCommandFocusRef.current = document.activeElement === textareaRef.current ? textareaRef.current : null;
   builtinCommandPendingRef.current = true;
@@ -53,7 +55,7 @@ export async function runLockedBuiltinCommand(msg: string, composer: BuiltinComm
   try {
     const result = await onBuiltinCommand(msg);
     if (!result.handled) return false;
-    if (!result.error && canClearBuiltinCommandInput(valueRef.current, attachedImagesRef.current.length, msg)) clearInput();
+    if (!result.error && !hasAttachedFiles?.() && canClearBuiltinCommandInput(valueRef.current, attachedImagesRef.current.length, msg)) clearInput();
     return true;
   } finally {
     releaseStoredDraft?.();
@@ -91,6 +93,7 @@ interface ComposerDraft {
   value: string;
   attachedImages: AttachedImage[];
   attachedReferencesRef: { readonly current: readonly SessionReferenceTarget[] };
+  attachedFilesRef?: { readonly current: readonly ChatFileAttachment[] };
   onAudioUnlock?: () => void;
   runBuiltinCommand: (message: string) => Promise<boolean>;
   clearInput: () => void;
@@ -106,16 +109,17 @@ export async function sendDraft(composer: SendComposer): Promise<void> {
   const { value, attachedReferencesRef, attachedImages, onAudioUnlock, isStreaming, runBuiltinCommand, clearInput, onSend } = composer;
   const msg = value.trim();
   const references = attachedReferencesRef.current;
-  if (!msg && !attachedImages.length && !references.length) return;
+  const files = composer.attachedFilesRef?.current ?? [];
+  if (!msg && !attachedImages.length && !references.length && !files.length) return;
   onAudioUnlock?.();
   const builtinAllowed = !isStreaming || offersBuiltinSlashCommandWhileStreaming(msg);
-  if (builtinAllowed && await runBuiltinCommand(msg)) return;
+  if (!files.length && builtinAllowed && await runBuiltinCommand(msg)) return;
   // A `!` command runs beside the run, as in pi's TUI; anything else queues.
-  if (isStreaming && !(msg.startsWith("!") && !attachedImages.length)) return;
+  if (isStreaming && !(msg.startsWith("!") && !attachedImages.length && !files.length)) return;
   clearInput();
   // The chips become `[title](#session:id)` tokens at the end of the message,
   // the one form the server expands (lib/session-reference.ts).
-  onSend(withSessionReferences(msg, references), attachedImages.length ? attachedImages : undefined);
+  onSend(withChatFiles(withSessionReferences(msg, references), files), attachedImages.length ? attachedImages : undefined);
 }
 
 export interface QueueComposer extends ComposerDraft {
@@ -135,9 +139,10 @@ export function queueDraft(mode: "steer" | "followup", composer: QueueComposer):
   } = composer;
   const text = value.trim();
   // A steer or follow-up carries the chips too: clearInput() drops them.
-  const msg = withSessionReferences(text, attachedReferencesRef.current);
+  const files = composer.attachedFilesRef?.current ?? [];
+  const msg = withChatFiles(withSessionReferences(text, attachedReferencesRef.current), files);
   if (!msg && !attachedImages.length) return;
-  if (text.startsWith("!") && !attachedImages.length) {
+  if (text.startsWith("!") && !attachedImages.length && !files.length) {
     // A shell command is never steered into the run as text.
     void handleSend();
     return;

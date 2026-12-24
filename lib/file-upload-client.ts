@@ -1,8 +1,10 @@
-import { buildAtMentionsText } from "./file-fuzzy";
+import type { ChatFileAttachment } from "./composer-files";
 import { encodeFilePathForApi } from "./file-paths";
 
 /** Browser side of `POST /api/files/[...path]?type=upload`; mirrors `lib/file-upload.ts`. */
 export type UploadConflictStrategy = "error" | "overwrite" | "skip";
+/** A whole percent, or an upload sending bytes with no known total. */
+export type UploadProgress = number | "uploading";
 
 export interface UploadError {
   name: string;
@@ -11,6 +13,8 @@ export interface UploadError {
 
 export interface UploadResponse {
   uploaded?: string[];
+  /** Chat uploads only: the batch directory relative to the working directory. */
+  relativeDirectory?: string;
   skipped?: string[];
   errors?: UploadError[];
   conflicts?: string[];
@@ -63,15 +67,15 @@ export function pickedFolderItems(files: readonly File[]): UploadItem[] {
  * Uploads files into one directory through the file API.
  * @param targetDirectory The directory the files are written to
  * @param items The files, each at its path inside that directory
- * @param strategy What the server does with a path that already exists
- * @param onProgress Upload progress in percent, when the browser reports it
+ * @param mode The conflict strategy, or `chat` to reserve an isolated storage directory
+ * @param onProgress Transfer progress once the browser reports bytes sent
  * @returns The HTTP status and the parsed response body
  */
 export function uploadFiles(
   targetDirectory: string,
   items: readonly UploadItem[],
-  strategy: UploadConflictStrategy,
-  onProgress?: (progress: number) => void,
+  mode: UploadConflictStrategy | "chat",
+  onProgress?: (progress: UploadProgress) => void,
 ): Promise<{ status: number; data: UploadResponse }> {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
@@ -79,15 +83,16 @@ export function uploadFiles(
     for (const item of items) formData.append("paths", item.path);
 
     const xhr = new XMLHttpRequest();
-    xhr.open(
-      "POST",
-      `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload&conflict=${strategy}`,
-    );
+    const destination = mode === "chat" ? "destination=chat" : `conflict=${mode}`;
+    xhr.open("POST", `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload&${destination}`);
     xhr.upload.onprogress = (event) => {
-      if (onProgress && event.lengthComputable && event.total > 0) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
+      if (!onProgress || event.loaded === 0) return;
+      onProgress(event.lengthComputable && event.total > 0
+        ? Math.min(99, Math.floor((event.loaded / event.total) * 100))
+        : "uploading");
     };
+    // 100% means the browser finished transmitting, not that the server saved it.
+    xhr.upload.onload = () => onProgress?.(100);
     xhr.onerror = () => reject(new Error("Network error while uploading files"));
     xhr.onabort = () => reject(new Error("Upload cancelled"));
     xhr.onload = () => {
@@ -95,7 +100,7 @@ export function uploadFiles(
       try {
         data = JSON.parse(xhr.responseText) as UploadResponse;
       } catch {
-        if (xhr.responseText) data.error = xhr.responseText;
+        // A reverse proxy may return an HTML error page; show the HTTP status instead.
       }
       resolve({ status: xhr.status, data });
     };
@@ -204,15 +209,12 @@ export function uploadTopEntries(paths: readonly string[]): Array<{ path: string
 }
 
 /**
- * The mentions for what a drop put in the working directory, in drop
- * order: a file, or a dropped folder (`folder/`) rather than each of its files.
- * @param items The dropped files
- * @param present Paths the upload reports as written or already there
- * @returns Mentions ready to insert, or an empty string
+ * The saved files or top-level folders in drop order, relative to the chat's cwd.
  */
-export function dropMentionText(items: readonly UploadItem[], present: string[]): string {
-  const paths = new Set(present);
-  return buildAtMentionsText(uploadTopEntries(items.filter((item) => paths.has(item.path)).map((item) => item.path)));
+export function chatUploadAttachments(items: readonly UploadItem[], uploaded: readonly string[], relativeDirectory: string): ChatFileAttachment[] {
+  const paths = new Set(uploaded);
+  const entries = uploadTopEntries(items.filter((item) => paths.has(item.path)).map((item) => item.path));
+  return entries.map((entry) => ({ ...entry, path: `${relativeDirectory}/${entry.path}` }));
 }
 
 /**

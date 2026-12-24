@@ -23,6 +23,7 @@ import { getFileTreeHiddenReasons } from "@/lib/file-tree-visibility";
 import { isFilePathReferencedBySession } from "@/lib/session-file-references";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import {
+  createChatUploadBatch,
   inspectUploadTargets,
   parseUploadConflictStrategy,
   prepareUploadDestination,
@@ -215,8 +216,13 @@ export async function POST(
       return NextResponse.json({ error: "Invalid upload request type" }, { status: 400 });
     }
 
+    const destinationType = request.nextUrl.searchParams.get("destination");
+    if (destinationType !== null && destinationType !== "chat") {
+      return NextResponse.json({ error: "Invalid upload destination" }, { status: 400 });
+    }
+    const chatUpload = destinationType === "chat";
     const strategy = parseUploadConflictStrategy(request.nextUrl.searchParams.get("conflict"));
-    if (!strategy) {
+    if (!strategy || (chatUpload && strategy !== "error")) {
       return NextResponse.json({ error: "Invalid conflict strategy" }, { status: 400 });
     }
 
@@ -244,7 +250,17 @@ export async function POST(
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const inspection = inspectUploadTargets(directory, uploadPaths);
+    let relativeDirectory: string | undefined;
+    if (chatUpload) {
+      // The project could have moved while the request body was arriving.
+      const current = await getUploadDirectory(segments);
+      if ("response" in current) return current.response;
+      if (!samePath(directory, current.directory)) {
+        return NextResponse.json({ error: "Upload directory changed" }, { status: 409 });
+      }
+      relativeDirectory = createChatUploadBatch(directory);
+    }
+    const inspection = relativeDirectory ? { conflicts: [], nonReplaceable: [] } : inspectUploadTargets(directory, uploadPaths);
     if (strategy === "error" && inspection.conflicts.length > 0) {
       return NextResponse.json({
         error: "One or more files already exist",
@@ -291,7 +307,7 @@ export async function POST(
       }
 
       try {
-        const destination = prepareUploadDestination(directory, uploadPath);
+        const destination = prepareUploadDestination(directory, relativeDirectory ? `${relativeDirectory}/${uploadPath}` : uploadPath);
         // Async writes: a 100MB file written synchronously would stall every
         // stream and request this process serves until the disk catches up.
         // `wx` refuses whatever appeared there since, a link included.
@@ -317,7 +333,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { uploaded, skipped, errors },
+      { uploaded, skipped, errors, ...(relativeDirectory ? { relativeDirectory } : {}) },
       { status: errors.length > 0 ? 207 : 200 },
     );
   } catch (error) {

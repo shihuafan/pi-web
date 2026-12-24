@@ -25,6 +25,7 @@
 .DS_Store
 *.pem
 /.agents/
+/.pi/storage/
 /skills-lock.json
 
 # debug

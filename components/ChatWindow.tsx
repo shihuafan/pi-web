@@ -39,7 +39,7 @@ import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-fi
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
 import type { DroppedItem } from "@/lib/file-upload-client";
-import { attachFilesToChat, dropIntoChat, type ChatDropTarget } from "@/lib/chat-drop";
+import { attachFilesToChat, dropIntoChat, type ChatDropTarget, type ChatUploadProgress } from "@/lib/chat-drop";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
@@ -870,16 +870,40 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     toolbarFeed.set({ contextUsage: contextUsageRef.current });
   }, [ctxKey, toolbarFeed]);
 
-  // Images attach to the prompt; other files and folders are uploaded into the
-  // working directory and mentioned (lib/chat-drop.ts). The composer's attach
-  // button takes the same path, for phones that cannot drop files.
+  // Images attach to the prompt; other files go to .pi/storage under the
+  // chat's cwd (lib/chat-drop.ts). The attach button uses the same path.
+  const dropCwd = session?.cwd ?? newSessionCwd;
+  const dropScope = JSON.stringify([session?.id ?? newSessionDraftKey, dropCwd]);
+  const activeDropScope = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    activeDropScope.current = dropScope;
+    return () => { activeDropScope.current = null; };
+  }, [dropScope]);
+  const [chatUploads, setChatUploads] = useState<Map<symbol, { scope: string; progress: ChatUploadProgress }>>(() => new Map());
   const dropTarget = useMemo<ChatDropTarget>(() => ({
-    cwd: session?.cwd ?? newSessionCwd,
+    cwd: dropCwd,
     composerRef: chatInputRef,
     addNotice,
     t,
     onFilesUploaded,
-  }), [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
+    isCurrent: () => activeDropScope.current === dropScope,
+    onUploadProgress(id, progress) {
+      setChatUploads((previous) => {
+        if (progress === null ? !previous.has(id) : previous.get(id)?.progress === progress) return previous;
+        const next = new Map(previous);
+        if (progress === null) next.delete(id);
+        else next.set(id, { scope: dropScope, progress });
+        return next;
+      });
+    },
+  }), [addNotice, chatInputRef, dropCwd, dropScope, onFilesUploaded, t]);
+  const uploadProgress = [...chatUploads.values()].filter(({ scope }) => scope === dropScope).map(({ progress }) => progress);
+  const sendingPercent = Math.min(...uploadProgress.filter((value): value is number => typeof value === "number" && value < 100));
+  const uploadStatus = uploadProgress.length === 0 ? null
+    : Number.isFinite(sendingPercent) ? t("files.uploading", { progress: sendingPercent === 0 ? "<1" : sendingPercent })
+    : uploadProgress.includes("uploading") ? t("chat.uploadSending")
+    : uploadProgress.includes("preparing") ? t("chat.uploadPreparing")
+    : uploadProgress.includes("checking") ? t("files.checking") : t("files.saving");
 
   const onDrop = useCallback((items: DroppedItem[], session?: SessionReferenceTarget, mention?: string) => {
     dropIntoChat(items, dropTarget, session, mention);
@@ -1671,6 +1695,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               )}
             </div>
           </div>
+        )}
+        {uploadStatus && (
+          <div role="status" className="px-4 pb-1 text-center text-xs text-text-muted">{uploadStatus}</div>
         )}
         {chatInputElement}
         {/* The status shelf ends at the minimap's rail, as the composer does. */}
