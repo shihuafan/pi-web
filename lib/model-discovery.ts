@@ -7,7 +7,7 @@ export interface DiscoveredModel {
   name?: string;
   // Capabilities the upstream list publishes, as models.json fields (#856).
   reasoning?: true;
-  thinkingLevelMap?: Partial<Record<EffortLevel, string | null>>;
+  thinkingLevelMap?: Partial<Record<EffortLevel | "off", string | null>>;
   input?: string[];
   contextWindow?: number;
   maxTokens?: number;
@@ -76,8 +76,8 @@ function inputFromValue(value: Record<string, unknown>): string[] | undefined {
  * An advertised effort list names pi's own levels, which pi sends as the
  * effort when thinkingLevelMap has no entry. Every level it leaves out is
  * marked unsupported (null), and `xhigh` / `max` need an entry to be offered at
- * all. `off` stays unmapped even when the list names `none`: the list names an
- * effort string, not whether pi should treat that string as disabled thinking.
+ * all. `off` stays unmapped unless the gateway says it cannot disable thinking;
+ * an advertised `none` spelling alone does not establish that capability.
  * A list naming none of pi's levels maps nothing.
  */
 function thinkingLevelMapFromEfforts(value: Record<string, unknown>): DiscoveredModel["thinkingLevelMap"] {
@@ -90,6 +90,7 @@ function thinkingLevelMapFromEfforts(value: Record<string, unknown>): Discovered
   const advertised = new Set(list.filter((effort): effort is string => typeof effort === "string"));
   if (!EFFORT_LEVELS.some((level) => advertised.has(level))) return undefined;
   const map: NonNullable<DiscoveredModel["thinkingLevelMap"]> = {};
+  if (value.supports_reasoning_off === false) map.off = null;
   for (const level of EFFORT_LEVELS) {
     if (!advertised.has(level)) map[level] = null;
     else if (level === "xhigh" || level === "max") map[level] = level;

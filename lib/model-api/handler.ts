@@ -1,11 +1,14 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { promptCacheRouting } from "./prompt-cache-routing";
 import { isApiRequestAllowed, hasJsonContentType } from "../request-security";
 import { isRecord } from "../is-record";
 import { decodeRequest, ModelApiError, type Protocol } from "./request";
 import { createEventEncoder, encodeMessage, errorBody, type ResponseMeta } from "./response";
 import { authorizedModelRoutes } from "./settings-store";
+import { applyWireOptions, isResponsesApi } from "./wire-options";
+import { responsesTextIdentities } from "./reasoning";
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const INFERENCE_TIMEOUT_MS = 5 * 60_000;
@@ -89,9 +92,12 @@ export function createModelApi(getRuntime: () => Promise<Runtime>) {
           const target = `${model.provider}/${model.id}`;
           const id = publicIds.get(target);
           if (!id) return [];
+          const levels = getSupportedThinkingLevels(model);
           return [{ id, object: "model", created: 0, owned_by: id === target ? model.provider : "pi-web",
             context_window: model.contextWindow, max_output_tokens: model.maxTokens,
-            input_modalities: model.input, reasoning: model.reasoning }];
+            input_modalities: model.input, reasoning: model.reasoning,
+            ...(model.reasoning ? { supported_efforts: levels.filter((level) => level !== "off"),
+              supports_reasoning_off: levels.includes("off") } : {}) }];
         });
         return Response.json({ object: "list", data }, { headers: noStore });
       } catch (error) { return failure("chat", error, signal); }
@@ -109,13 +115,18 @@ export function createModelApi(getRuntime: () => Promise<Runtime>) {
         const { runtime, models } = await available(signal);
         const selected = models.find((model) => `${model.provider}/${model.id}` === target);
         if (!selected) throw new ModelApiError(404, "Model is not available");
-        const { context, options, stream, includeUsage } = decodeRequest(protocol, body, selected);
+        const { context, options, wire: wireOptions, stream, includeUsage } = decodeRequest(protocol, body, selected);
         const prefix = protocol === "chat" ? "chatcmpl-" : protocol === "messages" ? "msg_" : "resp_";
         const meta: ResponseMeta = { id: prefix + randomUUID().replaceAll("-", ""), model: body.model,
-          created: Math.floor(Date.now() / 1000), includeUsage };
+          created: Math.floor(Date.now() / 1000), includeUsage, reasoning: wireOptions };
+        const routeCache = cache.cacheRetention === "none" ? promptCacheRouting(key, target, context.messages) : undefined;
+        const textIdentities = stream && wireOptions.encryptedReasoning && isResponsesApi(selected.api) ? responsesTextIdentities() : undefined;
         const upstream = runtime.streamSimple(selected, context, { ...options, signal, ...cache,
-          ...(cache.cacheRetention === "none" ? { onPayload: promptCacheRouting(key, target, context.messages) } : {}),
-          timeoutMs: INFERENCE_TIMEOUT_MS });
+          ...(textIdentities ? { onProviderStreamEvent: textIdentities.push } : {}),
+          onPayload(payload, model) {
+            const routed = routeCache?.(payload, model);
+            return Object.keys(wireOptions).length ? applyWireOptions(routed ?? payload, model, wireOptions) : routed;
+          }, timeoutMs: INFERENCE_TIMEOUT_MS });
         if (!stream) {
           const message = await upstream.result();
           signal.throwIfAborted();
@@ -129,7 +140,7 @@ export function createModelApi(getRuntime: () => Promise<Runtime>) {
         let next = await iterator.next();
         signal.throwIfAborted();
         if (next.done || next.value.type !== "start") throw new ModelApiError(502, "Upstream model request failed");
-        const wire = createEventEncoder(protocol, meta);
+        const wire = createEventEncoder(protocol, meta, textIdentities?.next);
         const utf8 = new TextEncoder();
         let first = true;
         const output = new ReadableStream<Uint8Array>({
