@@ -13,7 +13,7 @@ export async function checkModelDiscovery(page) {
   const discoveryRoute = "**/api/models-config/discover";
   await page.route(configRoute, (route) => {
     if (route.request().method() === "PUT") {
-      saved = route.request().postDataJSON();
+      saved = route.request().postDataJSON().config;
       return route.fulfill({ json: { success: true } });
     }
     return route.fulfill({ json: config });

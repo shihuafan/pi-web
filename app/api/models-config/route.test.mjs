@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { createJiti } from "jiti";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+const originalOffline = process.env.PI_OFFLINE;
 const testAgentDir = await mkdtemp(join(tmpdir(), "pi-web-models-config-route-"));
 process.env.PI_CODING_AGENT_DIR = testAgentDir;
+process.env.PI_OFFLINE = "1";
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@": process.cwd() },
@@ -16,10 +18,13 @@ const jiti = createJiti(import.meta.url, {
 });
 const { GET, PUT } = await jiti.import("./route.ts");
 const modelsPath = join(testAgentDir, "models.json");
+const settingsPath = join(testAgentDir, "settings.json");
 
 after(async () => {
   if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+  if (originalOffline === undefined) delete process.env.PI_OFFLINE;
+  else process.env.PI_OFFLINE = originalOffline;
   await rm(testAgentDir, { recursive: true, force: true });
 });
 
@@ -191,6 +196,110 @@ test("sampling params pi would refuse are refused without changing the file, as 
     assert.match((await response.json()).error, new RegExp(`${field} of relay/qwen`));
     assert.equal(await readFile(modelsPath, "utf8"), original);
   }
+});
+
+const provider = (...ids) => ({
+  baseUrl: "https://synthetic.invalid/v1", api: "openai-completions", apiKey: "test-only",
+  models: ids.map((id) => ({ id })),
+});
+
+async function scopeFixture(providers, enabledModels) {
+  await writeFile(modelsPath, JSON.stringify({ providers }));
+  await writeFile(settingsPath, JSON.stringify({ enabledModels, defaultThinkingLevel: "medium" }));
+  const { invalidateModelsCache } = await jiti.import("../../../lib/models-cache.ts");
+  invalidateModelsCache();
+}
+
+async function savedSettings() {
+  return JSON.parse(await readFile(settingsPath, "utf8"));
+}
+
+async function assertSaved(body) {
+  const response = await PUT(put(body));
+  assert.equal(response.status, 200, await response.text());
+}
+
+test("bulk deletion repairs global scope before Save returns and invalidates cached selector data", async () => {
+  const { GET: getModels } = await jiti.import("../models/route.ts");
+  const { allowFileRoot } = await jiti.import("../../../lib/file-access.ts");
+  allowFileRoot(testAgentDir);
+  const list = async () => {
+    const response = await getModels(new Request(`http://localhost/api/models?cwd=${encodeURIComponent(testAgentDir)}`));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  await scopeFixture({
+    relay: provider("vendor/old", "a-model", "a-model-new", "keep"),
+    other: provider("blocked"),
+  }, ["relay/vendor/old:high", "relay/a-model", "relay/keep:low"]);
+  assert.ok((await list()).modelList.some(({ id }) => id === "vendor/old"));
+
+  // No second request from the browser, even when a save goes through the raw API.
+  await assertSaved({ providers: { relay: provider("a-model-new", "keep"), other: provider("blocked") } });
+  assert.deepEqual(await savedSettings(), { enabledModels: ["relay/keep:low"], defaultThinkingLevel: "medium" });
+  const data = await list();
+  assert.equal(data.modelScopeWarnings, undefined);
+  assert.deepEqual(data.modelList.map(({ id }) => id), ["keep"], "the deleted exact id must not fuzzy-match a-model-new");
+  assert.deepEqual(data.thinkingLevelPins, { "relay/keep": "low" });
+});
+
+test("deleting a signed-out provider drops only its now-empty patterns, even with a project scope", async () => {
+  const signedOut = provider("gone", "vendor/another");
+  delete signedOut.apiKey;
+  const unavailable = provider("still-configured");
+  delete unavailable.apiKey;
+  const projectSettingsPath = join(testAgentDir, ".pi", "settings.json");
+  const projectSettings = JSON.stringify({ enabledModels: ["signed-out/**"] });
+  await mkdir(join(testAgentDir, ".pi"), { recursive: true });
+  await writeFile(projectSettingsPath, projectSettings);
+  try {
+    await scopeFixture({ "signed-out": signedOut, unavailable, keep: provider("one") }, [
+      "signed-out/gone", "signed-out/**:high", "unavailable/still-configured", "**/another", "typo-not-from-this-save", "keep/*",
+    ]);
+    await assertSaved({ config: { providers: { unavailable, keep: provider("one") } } });
+    assert.deepEqual((await savedSettings()).enabledModels, ["unavailable/still-configured", "typo-not-from-this-save", "keep/*"]);
+    assert.equal(await readFile(projectSettingsPath, "utf8"), projectSettings);
+  } finally {
+    await rm(projectSettingsPath);
+  }
+});
+
+test("deleting the only scoped model removes the key instead of keeping a dead scope", async () => {
+  await scopeFixture({ relay: provider("only"), other: provider("fallback") }, ["relay/only"]);
+  await assertSaved({ providers: { other: provider("fallback") } });
+  assert.deepEqual(await savedSettings(), { defaultThinkingLevel: "medium" });
+});
+
+test("saving a rename and deletion together carries the pin only to the renamed model", async () => {
+  await scopeFixture({ relay: provider("old", "gone", "disabled") }, ["relay/old:max", "relay/gone"]);
+  await assertSaved({
+    config: { providers: { moved: provider("new-id", "disabled") } },
+    renames: [{ from: "relay", to: "moved" }],
+    modelRenames: [{ from: "relay/old", to: "moved/new-id" }],
+  });
+  assert.deepEqual((await savedSettings()).enabledModels, ["moved/new-id:max"]);
+});
+
+test("a provider glob that still has matches retains its pin after a model is deleted", async () => {
+  await scopeFixture({ relay: provider("vendor/old", "keep"), other: provider("blocked") }, ["relay/**:high"]);
+  await assertSaved({ providers: { relay: provider("keep"), other: provider("blocked") } });
+  assert.deepEqual((await savedSettings()).enabledModels, ["relay/**:high"]);
+});
+
+test("a rename that leaves a fully enabled provider's glob with no matches does not widen scope", async () => {
+  await scopeFixture({ relay: provider("old"), other: provider("blocked") }, ["relay/*"]);
+  await assertSaved({
+    config: { providers: { relay: provider("nested/new"), other: provider("blocked") } },
+    modelRenames: [{ from: "relay/old", to: "relay/nested/new" }],
+  });
+  assert.deepEqual((await savedSettings()).enabledModels, ["relay/nested/new"]);
+});
+
+test("removing a custom model definition does not delete its scope if the built-in model survives", async () => {
+  await scopeFixture({ "openai-codex": provider("gpt-6-astra"), keep: provider("one") }, ["openai-codex/gpt-6-astra:high", "keep/one"]);
+  await assertSaved({ providers: { keep: provider("one") } });
+  assert.deepEqual((await savedSettings()).enabledModels, ["openai-codex/gpt-6-astra:high", "keep/one"]);
+  await rm(settingsPath);
 });
 
 test("a symlinked models.json keeps its link: Save writes through it to its target", async () => {

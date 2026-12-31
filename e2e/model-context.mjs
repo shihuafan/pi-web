@@ -11,7 +11,7 @@ export async function checkModelContext(page) {
     if (route.request().method() === "PUT") {
       writes++;
       if (rejectSave) return route.fulfill({ json: { error: "Fixture save unavailable" } });
-      saved = route.request().postDataJSON();
+      saved = route.request().postDataJSON().config;
       return route.fulfill({ json: { success: true } });
     }
     return route.fulfill({ json: saved });

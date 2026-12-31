@@ -15,6 +15,7 @@ import {
   type EnabledModelsView,
   type PatternResolution,
 } from "./enabled-models";
+import { serializeByKey } from "./key-serializer";
 import { getProjectTrustStatus } from "./project-trust";
 import { runtimeHome } from "./runtime-home";
 
@@ -50,7 +51,7 @@ export async function resolvePatternMatches(
   for (const pattern of patterns) {
     let scopedModels: { model: Model<Api>; thinkingLevel?: string }[] = [];
     try {
-      ({ scopedModels } = await resolveModelScopeWithDiagnostics([pattern], snapshotRuntime));
+      ({ scopedModels } = await resolveModelScopeWithDiagnostics([pattern.trim()], snapshotRuntime));
     } catch {
       // A malformed entry still belongs to the user's config; treat it as
       // matching nothing so it is preserved verbatim. (An ambiguous bare id
@@ -265,6 +266,13 @@ export async function writeEnabledModels(
   await settingsManager.flush();
   const errors = settingsManager.drainErrors();
   if (errors.length > 0) throw errors[0].error;
+}
+
+const ENABLED_MODELS_WRITE_QUEUE = Symbol.for("pi-web:enabled-models-write");
+
+/** A catalog save and a scope toggle must not read and overwrite the same old scope. */
+export function withEnabledModelsWrite<T>(agentDir: string, task: () => Promise<T>): Promise<T> {
+  return serializeByKey(ENABLED_MODELS_WRITE_QUEUE, agentDir, task);
 }
 
 export { modelRefProvider };

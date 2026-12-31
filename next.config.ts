@@ -58,6 +58,7 @@ const nextConfig: NextConfig = {
   // from other machines on the same LAN.
   allowedDevOrigins: [
     "127.0.0.1",
+    "pi.oakmere.byted.org",
     "10.*.*.*",
     // 172.16.0.0/12
     "172.16.*.*",

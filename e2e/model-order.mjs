@@ -15,13 +15,13 @@ export async function checkModelOrder(page) {
     scope: "global", settingsPath: "models-fixture/settings.json", editable: true, providers: [],
   };
   let saved;
+  let modelRenames;
   let writes = 0;
-  let resync;
   const routes = ["**/api/models-config", "**/api/auth/providers", "**/api/models/enabled*"];
   await page.route(routes[0], (route) => {
     if (route.request().method() === "PUT") {
       writes++;
-      saved = route.request().postDataJSON();
+      ({ config: saved, modelRenames } = route.request().postDataJSON());
       return route.fulfill({ json: { success: true } });
     }
     return route.fulfill({ json: saved ?? initial });
@@ -29,10 +29,7 @@ export async function checkModelOrder(page) {
   await page.route(routes[1], (route) => route.fulfill({ json: {
     oauthProviders: [], apiKeyProviders: [], providerNames: {},
   } }));
-  await page.route(routes[2], (route) => {
-    if (route.request().method() === "PUT") resync = route.request().postDataJSON();
-    return route.fulfill({ json: enabledView });
-  });
+  await page.route(routes[2], (route) => route.fulfill({ json: enabledView }));
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   const modelRows = settings.locator(".models-sidebar-indented-item:not(.models-sidebar-add-item)");
   const row = (label) => modelRows.filter({ hasText: label });
@@ -100,14 +97,13 @@ export async function checkModelOrder(page) {
     assert.deepEqual(await labels(), ["alpha", "Model 2", "Model 10", "Zulu", "Aardvark", "keep-last"]);
 
     const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/models-config") && response.request().method() === "PUT");
-    const resyncResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/models/enabled" && response.request().method() === "PUT");
     await settings.getByRole("button", { name: "Save", exact: true }).click();
-    await Promise.all([saveResponse, resyncResponse]);
+    await saveResponse;
     assert.equal(writes, 1);
     assert.deepEqual(saved.providers["order-relay"].models.map((model) => model.id), ["a-id", "two-id", "ten-id", "z-renamed", "new-id"]);
     assert.equal(saved.providers["order-relay"].models.find((model) => model.id === "z-renamed").contextWindow, 123456);
     assert.deepEqual(saved.providers["order-other"], initial.providers["order-other"]);
-    assert.deepEqual(resync.modelRenames, [{ from: "order-relay/z-id", to: "order-relay/z-renamed" }]);
+    assert.deepEqual(modelRenames, [{ from: "order-relay/z-id", to: "order-relay/z-renamed" }]);
     await settings.getByRole("button", { name: "Close", exact: true }).click();
     console.log("PASS: model drag and Alt+arrow moves, keyboard focus, one-shot A–Z, append order and rename-safe Save");
   } finally {

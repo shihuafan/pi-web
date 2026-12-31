@@ -67,17 +67,16 @@ when the patterns resolve to nothing, so "disable everything" silently means
   it had just added.
 - The key is removed once nothing is narrowed any more, but only when that
   discards neither a stale pattern nor a pin.
-- `prune` is the one operation that deletes unmatched entries. Every other one
-  preserves them because an entry usually goes unmatched for a reversible
-  reason; a provider that renamed its models is not reversible, so the panel
-  offers this explicitly instead of making the user clear the whole scope. A
-  signed-out provider's entries are unmatched too and go with it: keeping them
-  (#1427) left a provider removed for good with entries nothing in the panel
-  could delete.
-- `resync` runs after a models.json save, because a pattern's meaning depends
-  on the catalog that just moved. It rewrites renamed models and providers, cuts
-  back entries whose provider prefix no longer scopes them, and re-asserts the
-  providers the panel saw fully enabled before the save. pi matches patterns
+- `prune` is the explicit cleanup of all currently unmatched entries, including
+  signed-out providers. A toggle preserves them because a mismatch may be
+  reversible (signing back in), but keeping them on prune (#1427) left providers
+  removed for good with entries nothing in the panel could delete.
+- When saving `models.json`, the server also repairs the global scope before
+  reporting success. It removes references made obsolete by that save, not
+  by missing credentials; a match still supplied by pi or an extension is not
+  a deletion. It rewrites renamed models and providers, cuts back entries whose
+  provider prefix no longer scopes them, and re-asserts the providers fully
+  enabled before the save. pi matches patterns
   against the bare `modelId` too, so `stepfun/*` also matches `commandcode`'s
   model `stepfun/Step-5-Preview`: renaming a provider to `stepfun` turned its
   glob into a cross-provider one, silently enabling three `commandcode` models,
@@ -88,11 +87,10 @@ when the patterns resolve to nothing, so "disable everything" silently means
 - A rename made in the panel is a known move, so its entry travels instead of
   being preserved as a mismatch: renaming the one enabled model used to leave
   a dead entry, and with the list then resolving to nothing, pi enabled every
-  model. Model references are rewritten before provider ids, since they still
-  spell the provider the settings file knows. The panel mirrors the draft's
-  array moves to tell a rename from an add or a delete rather than guessing
-  from a diff.
-- Repair is confined to `resync`. An ordinary toggle stays a minimal edit and
+  model. A model rename's fully qualified destination takes precedence over a
+  provider prefix rewrite. The panel mirrors the draft's array moves to tell a
+  rename from an add or a delete rather than guessing from a diff.
+- Repair is confined to Save. An ordinary toggle stays a minimal edit and
   never rewrites an entry the user did not touch, even one that over-matches by
   hand.
 - Entry order is preserved: it is pi's model cycling order and the fallback for
@@ -155,12 +153,13 @@ key and the counts never shrink.
   TUI's behavior, not something pi-web can prevent.
 - Writes go to the global settings file only, like the TUI. When a project
   `.pi/settings.json` sets `enabledModels` it replaces the global array
-  entirely, so the API reports `scope: "project"`, refuses writes, and the panel
-  renders the switches read-only with an explanation.
+  entirely, so the scope API reports `scope: "project"`, refuses toggles, and
+  the panel renders the switches read-only with an explanation. A models.json
+  save can still repair the global scope, but never writes project settings.
 - `enabledModels` is re-read per request through `SettingsManager`, which merges
   just that field into the current file contents under pi's own lock, so a
-  concurrent TUI write of other settings is never clobbered. Panel edits are
-  serialized client-side because each one is a read-modify-write of the same
+  concurrent TUI write of other settings is never clobbered. Scope toggles and
+  models.json saves are serialized server-side because both can edit that same
   field.
 - Running sessions keep the `scopedModels` they were created with; new sessions
   and the selector pick up the change after `invalidateModelsCache()` and the

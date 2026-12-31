@@ -12,9 +12,9 @@
  *
  * Every operation here is therefore a *minimal edit* of the existing pattern
  * list:
- * - a pattern that matches no available model is never touched: its provider
- *   may just be missing a credential, the model may have been renamed, or the
- *   entry may have been written for another machine,
+ * - a toggle never touches a pattern that matches no available model: its
+ *   provider may just be missing a credential, the model may have been
+ *   renamed, or the entry may have been written for another machine,
  * - only the pattern that actually covers a model being switched off is
  *   expanded, in place, into explicit `provider/modelId` entries that keep the
  *   original `:level` suffix,
@@ -68,7 +68,7 @@ export interface EnabledModelsState {
   /**
    * Patterns that match no available model, so nothing here can tell what they
    * were for — a provider without a usable credential, a renamed or deleted
-   * model, a typo, another machine's config. Preserved by every edit but `prune`.
+   * model, a typo, another machine's config. Preserved by toggles.
    */
   stalePatterns: string[];
 }
@@ -105,7 +105,7 @@ export interface EnabledModelsView {
   /** True when nothing narrows the model list. */
   allEnabled: boolean;
   patterns: string[] | null;
-  /** Configured patterns that match no available model; every edit keeps them. */
+  /** Configured patterns that match no available model; toggles keep them. */
   stalePatterns: string[];
   enabledTotal: number;
   availableTotal: number;
@@ -337,14 +337,6 @@ export function setModelsEnabled(
   return { ok: true, patterns, changed: !samePatterns(patterns, input.patterns) };
 }
 
-/**
- * Remove the scope entirely so every model is enabled again.
- *
- * This is the one operation that also drops stale patterns: keeping them would
- * re-narrow the selector the moment they match again (the provider gets a
- * credential back, say), which is the opposite of what "show every model" asks
- * for.
- */
 export interface ProviderRename {
   from: string;
   to: string;
@@ -366,19 +358,26 @@ export function renameModelPatterns(
   renames: readonly ProviderRename[],
 ): string[] | undefined {
   if (!patterns) return patterns;
-  const applicable = renames.filter((rename) => rename.from && rename.to && rename.from !== rename.to);
+  const applicable = renames.filter(({ from, to }) => from && to && from !== to);
   if (applicable.length === 0) return patterns;
   return patterns.map((pattern) => {
     for (const { from, to } of applicable) {
-      if (pattern === from) return to;
-      // Model ids may contain colons, so only a known level is a pin suffix.
-      if (!pattern.startsWith(`${from}:`)) continue;
-      const suffix = pattern.slice(from.length + 1);
-      // A reasoning-level suffix `formatEntry()` may have appended carries over.
-      if (isThinkingLevel(suffix)) return `${to}:${suffix}`;
+      const suffix = exactPatternSuffix(pattern, from);
+      if (suffix !== undefined) return `${to}${suffix}`;
     }
     return pattern;
   });
+}
+
+/** For a literal ref, return its optional thinking suffix (including the colon). */
+export function exactPatternSuffix(pattern: string, ref: string): string | undefined {
+  const text = pattern.trim();
+  const lower = text.toLowerCase();
+  const literal = ref.toLowerCase();
+  if (lower === literal) return "";
+  if (!lower.startsWith(`${literal}:`)) return undefined;
+  const suffix = text.slice(text.lastIndexOf(":") + 1);
+  return isThinkingLevel(suffix) ? `:${suffix}` : undefined;
 }
 
 /**
@@ -394,11 +393,14 @@ export function renameProviderPatterns(
   renames: readonly ProviderRename[],
 ): string[] | undefined {
   if (!patterns) return patterns;
-  const applicable = renames.filter((rename) => rename.from && rename.to && rename.from !== rename.to);
+  const applicable = renames.filter(({ from, to }) => from && to && from !== to)
+    .sort((a, b) => b.from.length - a.from.length);
   if (applicable.length === 0) return patterns;
   return patterns.map((pattern) => {
-    const rename = applicable.find((candidate) => pattern.startsWith(`${candidate.from}/`));
-    return rename ? `${rename.to}${pattern.slice(rename.from.length)}` : pattern;
+    const text = pattern.trim();
+    const lower = text.toLowerCase();
+    const rename = applicable.find(({ from }) => lower.startsWith(`${from.toLowerCase()}/`));
+    return rename ? `${rename.to}${text.slice(rename.from.length)}` : pattern;
   });
 }
 
@@ -444,11 +446,10 @@ export function constrainProviderEntries(input: EnabledModelsInput): EnabledMode
 /**
  * Drop the entries that match no available model.
  *
- * Every other operation preserves them, because an entry usually goes unmatched
- * for a reason that can reverse itself (a provider signed out, a catalog not
- * refreshed yet). This one is the user saying they are gone for good, so it is
- * the only way to clean up after a provider renamed its models. A signed-out
- * provider's entries go too: pi warns about them on every start, and the panel
+ * A mismatch alone is not evidence that a model was deleted: a provider can
+ * be signed out or its catalog not refreshed yet. Prune is the user saying
+ * these entries are gone for good, even when no known deletion explains them.
+ * A signed-out provider's entries go too: pi warns about them, and the panel
  * lists no switch for a provider without available models, so keeping them
  * here left no way to remove them but editing settings.json (#1427 kept them).
  */
@@ -462,6 +463,7 @@ export function pruneStaleEnabledModels(input: EnabledModelsInput): EnabledModel
   return { ok: true, patterns, changed: !samePatterns(patterns, input.patterns) };
 }
 
+/** Remove the scope, including stale patterns that could narrow it again later. */
 export function clearEnabledModels(input: EnabledModelsInput): EnabledModelsEdit {
   return { ok: true, patterns: undefined, changed: input.patterns !== undefined };
 }

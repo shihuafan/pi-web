@@ -2512,27 +2512,24 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     }
     try {
       draft = normalizeContextWindowOverrides(draft);
+      const renames = [...renamesRef.current].map(([from, to]) => ({ from, to }));
+      const modelRenames = collectModelRenames(draft, savedModelIdsRef.current, renamesRef.current);
       checkProviderEntries(draft);
       checkImageMaxBytes(draft);
       checkSamplingParams(draft);
       const res = await fetch("/api/models-config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft),
+        body: JSON.stringify({ config: draft, renames, modelRenames }),
       });
       await readJsonOrThrow(res);
       setSavedOk(true);
       setSavedConfig(draft);
       setTimeout(() => setSavedOk(false), 2000);
-      // models.json just changed under the switches: providers may have been
-      // renamed, models added, deleted or renamed. Re-verify the stored
-      // patterns against the new catalog and re-read.
-      const renames = [...renamesRef.current].map(([from, to]) => ({ from, to }));
-      const modelRenames = collectModelRenames(draft, savedModelIdsRef.current, renamesRef.current);
       savedProvidersRef.current = new Set(Object.keys(draft.providers ?? {}));
       savedModelIdsRef.current = savedModelIds(draft);
       renamesRef.current.clear();
-      enabledModels.resync(renames, modelRenames);
+      enabledModels.refresh();
       // Runtime names follow the saved ids and `name`s. Until they arrive, the old runtime
       // name still equals the old saved `name`, so both move together.
       const nextSavedNames = savedProviderNames(draft);
