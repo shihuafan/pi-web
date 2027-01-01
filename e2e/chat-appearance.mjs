@@ -33,7 +33,18 @@ export async function checkChatAppearanceReset(page) {
 }
 
 export async function checkChatAppearance(page) {
+  // A narrow desktop keeps both toolbars reachable without the phone's More menus.
+  await page.setViewportSize({ width: 750, height: 720 });
+  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+  if (await showSidebar.isVisible()) await showSidebar.click();
+  for (const bar of [".chat-toolbar-row", ".chat-input-controls"]) {
+    const compact = page.locator(`${bar}[data-icons-only]`);
+    await compact.waitFor();
+    assert.equal(await compact.evaluate(el => el.scrollWidth <= el.clientWidth), true, `${bar} must fit`);
+    assert.equal(await compact.locator(".chat-action-label").first().isVisible(), false);
+  }
   await page.setViewportSize({ width: 2560, height: 1100 });
+  await page.locator(".chat-toolbar-action .chat-action-label").first().waitFor();
   const textarea = page.locator(".chat-input-textarea");
   const openSettings = () => page.getByRole("button", { name: "Settings", exact: true }).click();
   const closeSettings = () => page.keyboard.press("Escape");

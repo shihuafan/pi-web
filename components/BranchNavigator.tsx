@@ -375,29 +375,14 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
           ref={btnRef}
           data-top-panel-button="branches"
           onClick={() => onToggle ? onToggle() : setOpenInternal((v) => !v)}
-          style={{
-            display: hideInlineButton ? "none" : "flex",
-            alignItems: "center",
-            gap: 6,
-            height: "100%",
-            padding: "0 12px",
-            background: open ? "var(--bg-selected)" : "none",
-            border: "none",
-            borderTop: open ? "2px solid var(--accent)" : "2px solid transparent",
-            borderRight: "1px solid var(--border)",
-            cursor: "pointer",
-            color: open ? "var(--text)" : "var(--text-muted)",
-            fontSize: 11,
-            whiteSpace: "nowrap",
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.color = open ? "var(--text)" : "var(--text-muted)"; }}
+          className="chat-toolbar-action"
+          style={hideInlineButton ? { display: "none" } : undefined}
            title={t("i18n.branches")}
            aria-label={t("i18n.branches")}
           aria-pressed={open}
         >
           {branchIcon}
-           {!compact && <span>{t("i18n.branches")}</span>}
+           {!compact && <span className="chat-action-label">{t("i18n.branches")}</span>}
         </button>
         {open && dropdownPos && (
           <div style={{
