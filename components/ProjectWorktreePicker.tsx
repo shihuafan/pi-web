@@ -527,9 +527,9 @@ export function ProjectWorktreePicker({
       >
         {/* Inline: a folder icon, the name (cut at its end) and a chevron;
             the tooltip is the path. The files': the whole path, cut at its
-            left (the folder name at its end is what tells paths apart), no
-            icon and no chevron: the path is the box. A project the user
-            named shows that name; the tooltip keeps the path. */}
+            left (the folder name at its end is what tells paths apart).
+            Both layouts show a chevron. A project the user named shows
+            that name; the tooltip keeps the path. */}
         {inline && <FolderIcon size={12} className="project-picker-icon" />}
         {/* A twin's parent folder is cut before its name, the "/" never. */}
         {inline && project ? (
@@ -547,7 +547,7 @@ export function ProjectWorktreePicker({
         {otherActivity && (
           <span className="project-picker-activity" role="img" title={t("sidebar.newActivity")} aria-label={t("sidebar.newActivity")} />
         )}
-        {inline && <ChevronIcon size={9} className="project-picker-chevron sidebar-icon-down" />}
+        <ChevronIcon size={9} className="project-picker-chevron sidebar-icon-down" />
       </button>
       {worktrees && (
         <button

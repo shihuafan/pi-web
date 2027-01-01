@@ -321,7 +321,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
       <section className="settings-general-section">
         <h3 className="settings-general-heading">{t("settings.typography")}</h3>
         <p id="settings-typography-description" className="settings-general-description">{t("settings.fontDescription")}</p>
-        <div className="settings-chat-options">
+        <div className="settings-chat-options settings-font-options">
           <FontSettings />
           <div className="settings-chat-option settings-chat-range-option">
             <div className="settings-chat-range-header">

@@ -37,6 +37,9 @@ export async function checkChatAppearance(page) {
   await page.setViewportSize({ width: 750, height: 720 });
   const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
   if (await showSidebar.isVisible()) await showSidebar.click();
+  const sidebar = page.locator("#session-sidebar");
+  assert.equal(await sidebar.getByRole("button", { name: "Settings", exact: true }).count(), 1);
+  assert.equal(await sidebar.getByRole("button", { name: /^(Models|Skills)$/ }).count(), 0);
   for (const bar of [".chat-toolbar-row", ".chat-input-controls"]) {
     const compact = page.locator(`${bar}[data-icons-only]`);
     await compact.waitFor();
@@ -97,7 +100,15 @@ export async function checkChatAppearance(page) {
   await checkFontPreferences(page);
   for (const viewport of [{ width: 1280, height: 600 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(viewport);
-    await page.locator(".settings-general").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const general = page.locator(".settings-general");
+    assert.equal(await general.locator(".settings-general-section").evaluateAll(sections =>
+      sections.every(section => section.scrollWidth <= section.clientWidth + 1),
+    ), true, "General settings sections must fit without horizontal scrolling");
+    if (viewport.width === 320) {
+      const fontInput = general.locator("#settings-font-ui");
+      assert.ok((await fontInput.boundingBox()).width >= 200, "The font name gets its own line on narrow phones");
+    }
+    await general.evaluate((el) => { el.scrollTop = el.scrollHeight; });
     assert.equal(await page.locator(".settings-language-options button:last-child").evaluate((el) => {
       const rect = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));

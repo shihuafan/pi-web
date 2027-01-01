@@ -929,9 +929,9 @@ a.session-tree-main {
   align-items: stretch;
 }
 
+.sidebar-settings-button,
 .session-tree-footer-button {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 3px;
   min-width: 0;
@@ -942,8 +942,13 @@ a.session-tree-main {
   text-align: left;
 }
 
-.session-tree-footer-button:hover {
-  background: var(--bg-hover);
+.session-tree-footer-button {
+  flex: 1;
+}
+
+.session-tree-footer-button:hover,
+.sidebar-settings-button:hover {
+  background-color: var(--bg-hover);
   color: var(--text-muted);
 }
 
@@ -1027,6 +1032,22 @@ a.session-tree-main {
   height: 100%;
   min-height: 0;
   overflow: hidden;
+}
+
+.sidebar-footer {
+  flex: none;
+  padding: 4px 6px 6px;
+}
+
+.sidebar-settings-button {
+  width: 100%;
+  min-height: var(--row-height);
+  cursor: pointer;
+}
+
+.sidebar-settings-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* While the undo toast is up, the last rows can still scroll out from under it. */
@@ -1361,7 +1382,7 @@ a.session-tree-main {
 /* The files section's header row (files below the sessions only), one row
    for the whole files chrome. A section header as the pinned section's is:
    the chevron in the tree's chevron column (6px in, plus the toggle's 5px),
-   the label in small capitals in the text column, the changed files' count
+   the label in the text column, the changed files' count
    after it (" · N", meta); the whole toggle folds the section. At the right
    end, on the session times' edge, the files' keys in the files tab's
    order, the search last: seven keys always there (disabled without a
@@ -1422,14 +1443,12 @@ a.session-tree-main {
   height: 100%;
 }
 
-/* The pinned section's label, letter for letter (.session-tree-pinned-label). */
 .sidebar-files-section-label {
   min-width: 0;
   overflow: hidden;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.05em;
   text-overflow: ellipsis;
-  text-transform: uppercase;
 }
 
 /* The changed files' count, as the pinned section's (.session-tree-pinned-count). */
@@ -1681,13 +1700,13 @@ a.session-tree-main {
 }
 
 .sidebar-tool-button:not(:disabled):hover {
-  background: var(--bg-selected);
+  background-color: var(--bg-hover);
   color: var(--text);
 }
 
 .sidebar-tool-button.is-active,
 .sidebar-tool-button.is-active:not(:disabled):hover {
-  background: var(--bg-selected);
+  background-color: var(--accent-soft);
   color: var(--accent);
 }
 

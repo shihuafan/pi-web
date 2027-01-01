@@ -93,8 +93,8 @@ test("row: the files' boxes below the sessions, side by side, with everything th
 test("stacked: main's two boxes, the project's whole path and the worktree's branch with its notes", () => {
   const html = render({ homeDir: "/home/me" });
   assert.match(html, /^<div class="project-picker is-stacked" role="group" aria-label="Project and worktree">/);
-  // The project box is its path, cut at its left: no folder icon, no name, no chevron.
-  assert.match(html, /<button type="button" class="project-picker-button is-project" title="\/home\/me\/work\/app" aria-haspopup="menu" aria-expanded="false"><span class="project-picker-path"><span>~\/work\/app<\/span><\/span><\/button>/);
+  // The project dropdown is its path, cut at its left, with a chevron.
+  assert.match(html, /<button type="button" class="project-picker-button is-project" title="\/home\/me\/work\/app" aria-haspopup="menu" aria-expanded="false"><span class="project-picker-path"><span>~\/work\/app<\/span><\/span><svg width="9"[^>]*class="project-picker-chevron sidebar-icon-down"/);
   assert.doesNotMatch(html, /project-picker-divider|is-name/);
   // A linked checkout: its branch icon in the accent, the branch, how many checkouts there are.
   assert.match(html, /<svg width="11" height="11"[^>]*class="project-picker-icon is-linked"[\s\S]*?<\/svg><span class="project-picker-path"><span>feature\/x<\/span><\/span><span class="project-picker-note">2<\/span><svg width="9" height="9"[^>]*class="project-picker-chevron sidebar-icon-down"/);
@@ -114,7 +114,7 @@ test("a project the user named shows that name in its box, the path as the toolt
   const named = { ...context, project: { ...context.project, alias: "Thermal <b>Models</b>" } };
   for (const layout of ["stacked", "row"]) {
     const html = render({ layout, homeDir: "/home/me", context: named });
-    assert.match(html, /<button type="button" class="project-picker-button is-project" title="\/home\/me\/work\/app" aria-haspopup="menu" aria-expanded="false"><span class="project-picker-label is-alias">Thermal &lt;b&gt;Models&lt;\/b&gt;<\/span><\/button>/);
+    assert.match(html, /<button type="button" class="project-picker-button is-project" title="\/home\/me\/work\/app" aria-haspopup="menu" aria-expanded="false"><span class="project-picker-label is-alias">Thermal &lt;b&gt;Models&lt;\/b&gt;<\/span><svg width="9"[^>]*class="project-picker-chevron sidebar-icon-down"/);
     assert.doesNotMatch(html, /~\/work\/app<\/span>/);
   }
   // Inline every project shows a name: this one its own.
@@ -125,7 +125,7 @@ test("a project the user named shows that name in its box, the path as the toolt
 
 test("stacked: activity elsewhere shows a dot; the project in use does not count", () => {
   const elsewhere = render({ projectActivity: new Map([["lib-key", { running: 0, unread: 2 }]]) });
-  assert.match(elsewhere, /<span class="project-picker-activity" role="img" title="New activity" aria-label="New activity"><\/span><\/button>/);
+  assert.match(elsewhere, /<span class="project-picker-activity" role="img" title="New activity" aria-label="New activity"><\/span><svg width="9"[^>]*class="project-picker-chevron sidebar-icon-down"/);
   assert.doesNotMatch(render({ projectActivity: new Map([["app-key", { running: 1, unread: 1 }]]) }), /project-picker-activity/);
   assert.doesNotMatch(render({ projectActivity: new Map([["lib-key", { running: 0, unread: 0 }]]) }), /project-picker-activity/);
   // The chips never show it.

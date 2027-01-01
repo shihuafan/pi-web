@@ -86,6 +86,12 @@ export async function checkFilesPlacement(page) {
   assert.equal(await tablist.count(), 0, "No tabs while the files sit below the sessions");
   await showSidebarFiles(page);
   await page.getByRole("separator", { name: "Resize file browser", exact: true }).waitFor();
+  const settingsIcon = await page.locator(".sidebar-settings-button svg").boundingBox();
+  const filesIcon = await files.locator(".sidebar-files-section-toggle svg").boundingBox();
+  assert.ok(
+    settingsIcon && filesIcon && Math.abs(settingsIcon.x + settingsIcon.width / 2 - (filesIcon.x + filesIcon.width / 2)) < 1,
+    "Files and Settings share the sidebar's icon column",
+  );
   const fileSearch = files.getByRole("button", { name: "Search files", exact: true });
   const fileQuery = page.locator("#file-search-input");
   if (await fileSearch.getAttribute("aria-expanded") !== "true") await fileSearch.click();
