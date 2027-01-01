@@ -1,5 +1,5 @@
 // The desktop apps' menu and alert text: <lang>.lproj/Localizable.strings,
-// read by the macOS launcher (Foundation) and the Windows one (its own
+// read by the macOS launchers (Foundation) and the Windows one (its own
 // parser, the same rules as parseStrings below). Keys are what the
 // launchers' L("key") / L.T("key") calls ask for; %@ marks each argument.
 //
@@ -62,7 +62,7 @@ export function readTables(dir = here) {
 
 export function readLauncherSources(root = packaging) {
   const sources = [];
-  for (const [dir, extension] of [["macos/launcher", ".swift"], ["windows/launcher", ".cs"]]) {
+  for (const [dir, extension] of [["macos/launcher", ".swift"], ["macos-client/launcher", ".swift"], ["windows/launcher", ".cs"]]) {
     for (const file of readdirSync(join(root, dir))) {
       if (file.endsWith(extension)) sources.push(readFileSync(join(root, dir, file), "utf8"));
     }

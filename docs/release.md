@@ -1,10 +1,11 @@
 # Release Checklist
 
-This repo publishes five artifacts for each release:
+This repo publishes six artifacts for each release:
 
 - npm package: `@agegr/pi-web`, published by GitHub Actions (`.github/workflows/publish.yml`) when a `v*` tag is pushed
 - Docker image: `ghcr.io/agegr/pi-web`, tagged `<version>`, `<major>.<minor>` and `latest`, published by the same workflow on the same tag (see [docker.md](./docker.md))
 - macOS app: `Pi-Web-macos-arm64.zip` and `Pi-Web-macos-x64.zip`, built by `.github/workflows/macos-app.yml` on the same tag and attached to the GitHub Release (see [packaging/macos/build-app.sh](../packaging/macos/build-app.sh))
+- macOS client app: `Pi-Web-macos-client-arm64.zip` and `Pi-Web-macos-client-x64.zip`, the window-only client for a server elsewhere, built by `.github/workflows/macos-client-app.yml` on the same tag and attached to the GitHub Release (see [packaging/macos-client/build-app.sh](../packaging/macos-client/build-app.sh))
 - Windows app: `Pi-Web-windows-x64.zip` and `Pi-Web-windows-arm64.zip`, built and started once by `.github/workflows/windows-app.yml` on the same tag and attached to the GitHub Release (see [packaging/windows/build-app.sh](../packaging/windows/build-app.sh))
 - GitHub Release: `agegr/pi-web`
 
