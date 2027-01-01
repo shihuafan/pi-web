@@ -704,8 +704,15 @@ try {
     assert.ok(processText.indexOf("E2E process note") < processText.indexOf("E2E final reasoning"));
     assert.equal(processText.split("E2E final reasoning").length - 1, 1);
     assert.ok(!(await finalMessage.last().innerText()).includes("E2E final reasoning"));
-    await page.getByText("echo E2E tool output", { exact: true }).waitFor();
-    await page.getByRole("button", { name: /bash.*echo E2E tool output/ }).click();
+    const bashTool = page.getByRole("button", { name: /bash.*echo E2E tool output/ });
+    await bashTool.waitFor();
+    assert.deepEqual(await bashTool.evaluate((button) => {
+      const card = button.closest(".chat-tool-card");
+      return { state: card.dataset.toolState, background: getComputedStyle(card).backgroundColor,
+        labelColor: getComputedStyle(button.firstElementChild).color };
+    }), { state: "done", background: "rgb(255, 255, 255)", labelColor: "rgb(22, 101, 52)" },
+    "Light uses a neutral tool surface and preserves the success color on the tool name");
+    await bashTool.click();
     await page.getByText("E2E tool output", { exact: true }).waitFor();
     await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
     const heading = page.getByRole("heading", { name: "E2E compacted heading", exact: true });

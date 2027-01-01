@@ -223,6 +223,11 @@ html.dark .session-tree-session.is-selected:not(.is-confirming) {
   background: var(--bg-selected);
 }
 
+html[data-theme="light"] .session-tree-session.is-selected:not(.is-confirming, .is-renaming) {
+  background: var(--bg-selected);
+  box-shadow: none;
+}
+
 /* The selected row's mark, the tree's one use of the accent: a bar on the
    box's left edge, before the chevron column, so it is found at a glance
    even where --bg-selected is faint. The row (absolutely positioned) is its
@@ -1173,6 +1178,15 @@ a.session-tree-main {
 
 .sidebar-new-button:not(:disabled):hover {
   background-color: color-mix(in srgb, var(--accent) 16%, var(--bg));
+}
+
+html[data-theme="light"] .sidebar-new-button:enabled {
+  background-color: var(--bg-hover);
+  color: var(--text);
+}
+
+html[data-theme="light"] .sidebar-new-button:enabled:hover {
+  background-color: var(--bg-selected);
 }
 
 .sidebar-tab:hover,

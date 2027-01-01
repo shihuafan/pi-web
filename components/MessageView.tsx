@@ -1257,18 +1257,12 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
   // A shell's live output is a partial result, so a ticking clock also means running.
   // A call that will never run keeps its old look.
   const pending = !isError && !notRun && (result === undefined || (clock !== undefined && "startedAt" in clock));
-  const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
+  const divider = "var(--tool-card-divider)";
 
   return (
     <div
+      className="chat-tool-card"
       data-tool-state={isError ? "error" : pending ? "pending" : "done"}
-      style={{
-        borderRadius: 7,
-        overflow: "hidden",
-        fontSize: 12,
-        border: isError ? "1px solid rgba(248,113,113,0.45)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
-        background: isError ? "rgba(248,113,113,0.05)" : pending ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
-      }}
     >
       {/* ── Tool call header ── */}
       <div style={{ display: "flex", alignItems: "stretch", minWidth: 0 }}>
@@ -1399,7 +1393,7 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
             fontSize: "calc(12px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.5,
             background: "var(--bg)",
-            borderTop: "1px solid rgba(34,197,94,0.15)",
+            borderTop: "var(--tool-result-divider)",
           }}
         >
           {t("chat.readImageUnsupported", { model: imageUnsupportedBy })}
@@ -1440,7 +1434,6 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
           text={resultText ?? ""}
           isEmpty={resultIsEmpty}
           isError={isError}
-          pending={pending}
         />
       )}
       </>)}
@@ -1459,7 +1452,7 @@ function PairedDiffResult({ diff }: {
   return (
     <div
       style={{
-        borderTop: "1px solid rgba(34,197,94,0.15)",
+        borderTop: "var(--tool-result-divider)",
         background: "var(--bg)",
       }}
     >
@@ -1866,18 +1859,16 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
   );
 }
 
-function PairedResult({ text, isEmpty, isError, pending = false }: {
+function PairedResult({ text, isEmpty, isError }: {
   text: string;
   isEmpty: boolean;
   isError: boolean;
-  /** A shell's live output, before the call's final result. */
-  pending?: boolean;
 }) {
   const { t } = useI18n();
   return (
     <div
       style={{
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
+        borderTop: "var(--tool-result-divider)",
         background: isError ? "rgba(248,113,113,0.04)" : "var(--bg-subtle)",
       }}
     >

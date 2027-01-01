@@ -10,7 +10,7 @@ const themes = THEME_OPTIONS.map((option) => ({ id: option.id, label: enMessages
 const TEXT_TOKENS = ["text", "text-muted", "text-dim", "accent"];
 const BACKGROUND_TOKENS = ["bg", "bg-panel", "bg-hover", "bg-selected", "user-bg", "assistant-bg", "tool-bg"];
 const BUTTON_TOKENS = ["accent", "accent-hover"];
-const NEUTRAL_DARK_TOKENS = ["bg", "bg-panel", "bg-hover", "bg-selected", "border", "text", "text-muted", "text-dim", "user-bg", "tool-bg"];
+const NEUTRAL_TOKENS = ["bg", "bg-panel", "bg-hover", "bg-selected", "border", "text", "text-muted", "text-dim", "user-bg", "tool-bg"];
 
 function channels(hex) {
   return (hex.length === 4 ? [...hex.slice(1)].map((digit) => digit + digit) : hex.slice(1).match(/../g));
@@ -93,6 +93,11 @@ export async function checkThemes({ browser, base, artifacts }) {
           }) && box.right <= document.documentElement.clientWidth;
         }), true, `Theme names must fit their swatches at ${width}px (${id})`);
         if (!desktop) continue;
+        if (id === "light" || id === "dark") {
+          for (const [key, value] of Object.entries(await tokens(NEUTRAL_TOKENS))) {
+            assert.equal(new Set(channels(value)).size, 1, `${id}: --${key} must stay a neutral gray`);
+          }
+        }
 
         const colors = await tokens([...TEXT_TOKENS, ...BACKGROUND_TOKENS, ...BUTTON_TOKENS, "accent-contrast"]);
         for (const foreground of TEXT_TOKENS) {
@@ -122,9 +127,6 @@ export async function checkThemes({ browser, base, artifacts }) {
         await radio("Rose").press("ArrowRight");
         await expectTheme("dark");
         assert.equal(await radio("Dark").isChecked(), true);
-        for (const [key, value] of Object.entries(await tokens(NEUTRAL_DARK_TOKENS))) {
-          assert.equal(new Set(channels(value)).size, 1, `Dark's --${key} must stay a neutral gray`);
-        }
       }
       assert.deepEqual(errors, [], `Browser errors in the themes check at ${width}px`);
     } catch (error) {
