@@ -4,6 +4,8 @@
 import Foundation
 
 enum Port {
+    private static let defaultNumber = 30141
+    static let defaultValue = String(defaultNumber)
     private static let key = "port"
     /// Below 1024 the server would need root on 127.0.0.1.
     static let range = 1024...65535
@@ -22,7 +24,7 @@ enum Port {
     }
 
     static var initial: String {
-        stored ?? ProcessInfo.processInfo.environment["PORT"] ?? defaultPort
+        stored ?? ProcessInfo.processInfo.environment["PORT"] ?? defaultValue
     }
 
     /// Whether something answers on the port already.
@@ -49,7 +51,7 @@ enum Port {
 
     /// The next port up that the server could take, to suggest.
     static func suggestion(after port: String) -> String {
-        let start = (Int(port) ?? 30141) + 1
+        let start = (Int(port) ?? defaultNumber) + 1
         return (start..<(start + 20)).first(where: isAvailable).map(String.init) ?? ""
     }
 }

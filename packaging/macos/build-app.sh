@@ -5,6 +5,7 @@
 # app's updater finds its asset by that name.
 #
 #   packaging/macos/build-app.sh
+# The windowed app calls this same packager through macos-client/build-app.sh.
 #
 # ARCH            arm64 (default) or x64; either builds on either Mac
 # PI_WEB_TARBALL  bundle this `npm pack` tarball (CI: the release's own build)
@@ -27,13 +28,35 @@ esac
 version="${PI_WEB_VERSION:-$(node -p "require('$repo/package.json').version")}"
 node_version="${NODE_VERSION:-$(tr -d '[:space:]' < "$here/../node-version")}"
 
-out="$here/out"
-work="$out/work-$arch"
-app="$out/Pi Web.app"
+shell_builder=""
+case "${PI_WEB_MACOS_VARIANT:-menu-bar}" in
+  menu-bar)
+    out="$here/out"
+    zip_stem=Pi-Web-macos
+    bundle_id=io.github.agegr.pi-web
+    app_plist='<key>LSUIElement</key><true/>'
+    sources=("$here"/launcher/*.swift)
+    ;;
+  client)
+    out="$here/../macos-client/out"
+    zip_stem=Pi-Web-macos-client
+    bundle_id=io.github.agegr.pi-web.client
+    app_plist='<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>'
+    sources=("$here"/../macos-client/launcher/*.swift "$here"/launcher/{bundled-runtime,port,updater}.swift)
+    shell_builder="$here/../macos-client/build-shell.mjs"
+    ;;
+  *) echo "Unknown PI_WEB_MACOS_VARIANT" >&2; exit 1 ;;
+esac
+mkdir -p "$out"
+work="$(mktemp -d "$out/.build-$arch.XXXXXXXX")"
+trap 'rm -rf "$work"' EXIT
+app="$work/Pi Web.app"
 payload="$app/Contents/Resources/payload"
 
-rm -rf "$work" "$app"
-mkdir -p "$work" "$app/Contents/MacOS" "$payload/node/bin" "$payload/node/lib" "$payload/app"
+mkdir -p "$app/Contents/MacOS" "$payload/node/bin" "$payload/node/lib" "$payload/app"
+if [[ -n "$shell_builder" ]]; then
+  node "$shell_builder" "$app/Contents/Resources/window-shell"
+fi
 
 echo "==> Node.js"
 if [[ -n "${NODE_DIR:-}" ]]; then
@@ -114,7 +137,7 @@ echo "==> Launcher"
 min_macos="$(otool -l "$payload/node/bin/node" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')"
 [[ -n "$min_macos" ]] || { echo "no minimum macOS in the node binary" >&2; exit 1; }
 echo "    macOS $min_macos or later"
-swiftc -O -target "$swift_arch-apple-macos$min_macos" -o "$app/Contents/MacOS/PiWeb" "$here"/launcher/*.swift
+swiftc -O -target "$swift_arch-apple-macos$min_macos" -o "$app/Contents/MacOS/PiWeb" "${sources[@]}"
 
 iconset="$work/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -138,7 +161,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Pi Web</string>
   <key>CFBundleDisplayName</key><string>Pi Web</string>
-  <key>CFBundleIdentifier</key><string>io.github.agegr.pi-web</string>
+  <key>CFBundleIdentifier</key><string>$bundle_id</string>
   <key>CFBundleExecutable</key><string>PiWeb</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -147,7 +170,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>$min_macos</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>LSUIElement</key><true/>
+  $app_plist
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array>$localizations</array>
 </dict>
@@ -179,13 +202,15 @@ codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 
 echo "==> Zip"
-zip="$out/Pi-Web-macos-$arch.zip"
-rm -f "$zip"
-ditto -c -k --keepParent "$app" "$zip"
+zip="$zip_stem-$arch.zip"
+ditto -c -k --keepParent "$app" "$work/$zip"
 # Unpack it as a download or the app's updater would, and check the seal.
 mkdir "$work/unzipped"
-ditto -x -k "$zip" "$work/unzipped"
+ditto -x -k "$work/$zip" "$work/unzipped"
 codesign --verify --strict "$work/unzipped/Pi Web.app"
-rm -rf "$work"
-echo "    app $(du -sh "$app" | cut -f1), zip $(du -sh "$zip" | cut -f1)"
-echo "    $zip"
+echo "    app $(du -sh "$app" | cut -f1), zip $(du -sh "$work/$zip" | cut -f1)"
+# Keep the previous artifacts if a build or signature check fails.
+rm -rf "$out/Pi Web.app"
+mv "$app" "$out/Pi Web.app"
+mv -f "$work/$zip" "$out/$zip"
+echo "    $out/$zip"

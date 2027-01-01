@@ -12,16 +12,6 @@
 
 import AppKit
 
-let appName = "Pi Web"
-let defaultPort = "30141"
-
-/// Text in the user's macOS language, from the bundle's <lang>.lproj/Localizable.strings
-/// (the languages of Pi Web's own interface). The app name is never translated.
-func L(_ key: String, _ args: String...) -> String {
-    let format = NSLocalizedString(key, comment: "")
-    return args.isEmpty ? format : String(format: format, arguments: args)
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var server: Process?
     private var runtimeURL: URL?
@@ -37,9 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var remoteItem: NSMenuItem?
     private var portItem: NSMenuItem?
     private static let remoteDetailTag = 7
-    private let updater = Updater()
+    private let updater = Updater(zipStem: "Pi-Web-macos")
     private var quitting = false
-    private var port = defaultPort
+    private var port = Port.defaultValue
     private var logURL: URL!
 
     private var serverURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
@@ -54,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         buildStatusItem()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let runtime = try self.prepareRuntime()
+                let runtime = try BundledRuntime.prepare(cacheName: appName, removeLegacyCopy: true)
                 DispatchQueue.main.async {
                     do { try self.startServer(runtime: runtime) } catch { self.fail(error.localizedDescription) }
                 }
@@ -127,64 +117,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     // MARK: Runtime
 
-    private func prepareRuntime() throws -> URL {
-        let fm = FileManager.default
-        guard let payload = Bundle.main.resourceURL?.appendingPathComponent("payload"),
-              let id = try? String(contentsOf: payload.appendingPathComponent("payload-id"), encoding: .utf8)
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-              !id.isEmpty
-        else { throw LaunchError(L("error.payloadMissing")) }
-
-        let support = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent(appName).appendingPathComponent("runtime")
-        // Earlier builds kept it in Application Support, which Time Machine backs up.
-        if let old = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-            .appendingPathComponent(appName).appendingPathComponent("runtime") {
-            try? fm.removeItem(at: old)
-        }
-        let target = support.appendingPathComponent(id)
-        let marker = target.appendingPathComponent(".complete")
-        // A cleaner may have emptied the cache in part: the copy is whole only
-        // with its marker and what the server starts from.
-        let needed = ["exit-with-app.cjs", "app/node_modules/@agegr/pi-web/bin/pi-web.js",
-                      "app/node_modules/@agegr/pi-web/.next/BUILD_ID"]
-        if fm.fileExists(atPath: marker.path),
-           fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path),
-           needed.allSatisfy({ fm.fileExists(atPath: target.appendingPathComponent($0).path) }) {
-            return target
-        }
-
-        try fm.createDirectory(at: support, withIntermediateDirectories: true)
-        let staging = support.appendingPathComponent(".staging-\(ProcessInfo.processInfo.processIdentifier)")
-        try? fm.removeItem(at: staging)
-        // APFS clones the files, so this costs little disk and little time.
-        try fm.copyItem(at: payload, to: staging)
-        clearQuarantine(staging)
-        try? fm.removeItem(at: target)
-        try fm.moveItem(at: staging, to: target)
-        try Data().write(to: marker)
-
-        // Older payloads are never run again.
-        for entry in (try? fm.contentsOfDirectory(atPath: support.path)) ?? [] where entry != id {
-            try? fm.removeItem(at: support.appendingPathComponent(entry))
-        }
-        return target
-    }
-
-    /// A downloaded app carries the browser's quarantine flag on every file
-    /// inside, and the copy keeps it. The user's Open Anyway covered the app,
-    /// whose signature seals the payload, but each native module the server
-    /// later loads (node-pty) would be checked again on its
-    /// own and refused with "library load disallowed by system policy".
-    private func clearQuarantine(_ root: URL) {
-        let attribute = "com.apple.quarantine"
-        removexattr(root.path, attribute, XATTR_NOFOLLOW)
-        guard let entries = FileManager.default.enumerator(atPath: root.path) else { return }
-        while let relative = entries.nextObject() as? String {
-            removexattr(root.appendingPathComponent(relative).path, attribute, XATTR_NOFOLLOW)
-        }
-    }
-
     /// `opensPage`: at a new address the open pages are gone, so pi-web.js opens
     /// one even in an app that an update started with PI_WEB_NO_OPEN (relaunch).
     private func startServer(runtime: URL, opensPage: Bool = false) throws {
@@ -197,23 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let log = try FileHandle(forWritingTo: logURL)
 
-        let process = Process()
-        process.executableURL = runtime.appendingPathComponent("node/bin/node")
-        process.arguments = [
-            "-r", runtime.appendingPathComponent("exit-with-app.cjs").path,
-            runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/bin/pi-web.js").path,
-            // The page this app opens, and the port check before it, use this
-            // one, whatever PORT the user's shell sets.
-            "--port", port,
-        ]
-        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var serverEnv = env
-        serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
         if opensPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") }
-        process.environment = serverEnv
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = log
-        process.standardError = log
+        let process = BundledRuntime.process(runtime: runtime, arguments: ["--port", port], environment: serverEnv, log: log)
         process.terminationHandler = { proc in
             DispatchQueue.main.async { self.serverExited(status: proc.terminationStatus) }
         }
@@ -230,20 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         runtimeURL = runtime
     }
 
-    /// An app opened from Finder gets launchd's bare environment. pi's bash
-    /// tool and the terminals need the one a shell in Terminal has: the PATH
-    /// and variables (API keys, Homebrew, nvm, conda, ...) the user's profile
-    /// and rc files set, as with `pi-web` run from a terminal. The bundled
-    /// Node comes last in PATH, so a Node the user installed still wins for
-    /// their own projects.
     private func serverEnvironment(runtime: URL) -> [String: String] {
-        let node = runtime.appendingPathComponent("node/bin/node")
-        var env = ProcessInfo.processInfo.environment
-        if let shellEnv = userShellEnvironment(node: node) {
-            env.merge(shellEnv) { _, shell in shell }
-        }
-        env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + ":" + node.deletingLastPathComponent().path
-        if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
+        var env = BundledRuntime.environment(runtime: runtime)
         // The π menu's switch alone decides where the server listens: a
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
@@ -274,65 +180,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return true
     }
 
-    /// The environment of an interactive login shell, as Terminal opens one:
-    /// `-l` reads the profile (~/.zprofile), `-i` the rc file (~/.zshrc). The
-    /// bundled Node prints it as JSON, so values with newlines survive and
-    /// any shell (zsh, bash, fish) can run the command.
-    private func userShellEnvironment(node: URL) -> [String: String]? {
-        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        let marker = "__PI_WEB_ENV__"
-        let quotedNode = "'" + node.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let script = "process.stdout.write(\"\(marker)\"+JSON.stringify(process.env)+\"\(marker)\")"
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-i", "-l", "-c", "\(quotedNode) -e '\(script)'"]
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-
-        // Done at the closing marker, not at end of file: a background job the
-        // profile starts can keep the pipe open long after the shell exits.
-        // A profile or rc file that waits for input gets 5 seconds, then the
-        // app keeps launchd's environment.
-        let lock = NSLock()
-        var buffer = Data()
-        var finished = false
-        let done = DispatchSemaphore(value: 0)
-        func parsed() -> String? {
-            guard let text = String(data: buffer, encoding: .utf8) else { return nil }
-            let parts = text.components(separatedBy: marker)
-            return parts.count >= 3 && !parts[1].isEmpty ? parts[1] : nil
-        }
-        out.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            lock.lock()
-            defer { lock.unlock() }
-            guard !finished else { return }
-            buffer.append(chunk)
-            if chunk.isEmpty || parsed() != nil {
-                finished = true
-                done.signal()
-            }
-        }
-        do { try process.run() } catch {
-            out.fileHandleForReading.readabilityHandler = nil
-            return nil
-        }
-        _ = done.wait(timeout: .now() + 5)
-        out.fileHandleForReading.readabilityHandler = nil
-        if process.isRunning { process.terminate() }
-        lock.lock()
-        defer { lock.unlock() }
-        finished = true
-        guard let json = parsed()?.data(using: .utf8),
-              var env = (try? JSONSerialization.jsonObject(with: json)) as? [String: String]
-        else { return nil }
-        // That shell's own bookkeeping, not the user's settings.
-        for name in ["PWD", "OLDPWD", "SHLVL", "_"] { env.removeValue(forKey: name) }
-        return env
-    }
-
     private func serverExited(status: Int32) {
         server = nil
         if let next = afterStop {
@@ -347,11 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func stopServer(then next: @escaping () -> Void) {
         guard let server, server.isRunning else { return next() }
         afterStop = next
-        // pi-web.js forwards SIGTERM to Next.js and force-kills it after 5 s.
-        server.terminate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-            if server.isRunning { kill(server.processIdentifier, SIGKILL) }
-        }
+        BundledRuntime.terminate(server)
     }
 
     // MARK: Quit
@@ -670,11 +513,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).suffix(8)
         return lines.joined(separator: "\n")
     }
-}
-
-struct LaunchError: LocalizedError {
-    let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
 }
 
 let app = NSApplication.shared

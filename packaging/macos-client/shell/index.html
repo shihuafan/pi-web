@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file:; img-src file:; base-uri 'none'; form-action 'none'; frame-src 'none'">
+    <title>Pi Web</title>
+    <link rel="stylesheet" href="pi-web.css">
+    <link rel="stylesheet" href="shell.css">
+    <script defer src="shell.js"></script>
+  </head>
+  <body>
+    <div id="window-toolbar" hidden>
+      <button class="config-button config-button-small config-button-ghost" id="toggle-sources" type="button" aria-haspopup="dialog" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>
+        </svg>
+        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 4.5 3 3 3-3"/>
+        </svg>
+      </button>
+    </div>
+    <main hidden aria-labelledby="title" id="shell">
+      <header id="page-heading">
+        <img src="pi-web.png" id="welcome-icon" alt="" width="64" height="64" hidden>
+        <h1 id="title" tabindex="-1"></h1>
+      </header>
+      <section id="settings" hidden>
+        <ul id="source-list" aria-labelledby="title">
+          <li id="local-row">
+            <button class="config-button config-button-default config-button-ghost source-choice" id="local" data-action="local" type="button"></button>
+            <button class="config-button config-button-small config-button-secondary" id="local-power" type="button"></button>
+          </li>
+        </ul>
+        <p class="error" id="local-error" role="alert" hidden></p>
+        <div class="source-actions">
+          <button class="config-button config-button-small config-button-ghost" id="add-remote" type="button">
+            <span aria-hidden="true">+</span><span id="add-remote-label"></span>
+          </button>
+          <button class="config-button config-button-small config-button-ghost" id="local-log" data-action="showLocalLog" type="button" hidden></button>
+        </div>
+      </section>
+      <form id="server-editor" hidden>
+        <label class="editor-field" id="address-row" for="address">
+          <span id="address-label"></span>
+          <input class="config-add-source-input" id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="address-error">
+        </label>
+        <p id="address-error" class="error" role="alert" hidden></p>
+        <label class="editor-field" for="alias">
+          <span id="alias-label"></span>
+          <input class="config-add-source-input" id="alias" type="text" maxlength="64" autocomplete="off">
+        </label>
+        <footer>
+          <button class="config-button config-button-default config-button-secondary" id="cancel-editor" data-action="cancelEditor" type="button"></button>
+          <button class="config-button config-button-default config-button-primary" type="submit" id="submit-editor"></button>
+        </footer>
+      </form>
+      <div class="notice" id="notice" hidden>
+        <p id="detail" hidden></p>
+        <footer>
+          <button class="config-button config-button-default config-button-secondary" id="secondary" type="button" hidden></button>
+          <button class="config-button config-button-default config-button-primary" id="primary" type="button" hidden></button>
+        </footer>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 name: macOS App
 
-# Builds Pi Web.app (packaging/macos) for Apple Silicon and Intel from the
-# tagged commit's own build, and attaches the zips to the tag's GitHub Release.
+# Builds both Mac apps for Apple Silicon and Intel from the same Pi Web
+# tarball, and attaches the zips to the tag's GitHub Release.
 # The release is created as a draft when it does not exist yet, so the app's
 # updater (which reads releases/latest) sees a version only once the
 # maintainer publishes it with its notes (docs/release.md, step 5).
@@ -14,6 +14,11 @@ on:
   pull_request:
     paths:
       - "packaging/macos/**"
+      - "packaging/macos-client/**"
+      - "app/globals.css"
+      - "app/settings.css"
+      - "public/icons/icon-192.png"
+      - "public/icons/icon-512.png"
       - "packaging/locales/**"
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
@@ -31,7 +36,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -49,14 +54,19 @@ jobs:
           fi
 
       - run: npm ci
+      - run: node --test packaging/macos-client/*.test.mjs packaging/locales/strings.test.mjs
       - run: npm run build
       - name: Pack
         run: echo "TARBALL=$PWD/$(npm pack --silent | tail -1)" >> "$GITHUB_ENV"
 
-      - name: Build Pi Web.app (arm64)
+      - name: Build the menu-bar app (arm64)
         run: ARCH=arm64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
-      - name: Build Pi Web.app (x64)
+      - name: Build the menu-bar app (x64)
         run: ARCH=x64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
+      - name: Build the windowed app (arm64)
+        run: ARCH=arm64 PI_WEB_TARBALL="$TARBALL" packaging/macos-client/build-app.sh
+      - name: Build the windowed app (x64)
+        run: ARCH=x64 PI_WEB_TARBALL="$TARBALL" packaging/macos-client/build-app.sh
 
       # One artifact per architecture, so a tester downloads only the one
       # they need (an artifact downloads as a zip of everything in it).
@@ -69,6 +79,16 @@ jobs:
         with:
           name: pi-web-macos-x64
           path: packaging/macos/out/Pi-Web-macos-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-web-macos-client-arm64
+          path: packaging/macos-client/out/Pi-Web-macos-client-arm64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-web-macos-client-x64
+          path: packaging/macos-client/out/Pi-Web-macos-client-x64.zip
           if-no-files-found: error
 
   release:

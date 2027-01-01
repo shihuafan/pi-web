@@ -1,10 +1,11 @@
 # Release Checklist
 
-This repo publishes five artifacts for each release:
+Each release publishes:
 
 - npm package: `@agegr/pi-web`, published by GitHub Actions (`.github/workflows/publish.yml`) when a `v*` tag is pushed
 - Docker image: `ghcr.io/agegr/pi-web`, tagged `<version>`, `<major>.<minor>` and `latest`, published by the same workflow on the same tag (see [docker.md](./docker.md))
 - macOS app: `Pi-Web-macos-arm64.zip` and `Pi-Web-macos-x64.zip`, built by `.github/workflows/macos-app.yml` on the same tag and attached to the GitHub Release (see [packaging/macos/build-app.sh](../packaging/macos/build-app.sh))
+- macOS client app: `Pi-Web-macos-client-arm64.zip` and `Pi-Web-macos-client-x64.zip`, the windowed app with a bundled server and a remote source option, built by the same macOS App workflow and attached to the GitHub Release (see [packaging/macos-client/build-app.sh](../packaging/macos-client/build-app.sh))
 - Windows app: `Pi-Web-windows-x64.zip` and `Pi-Web-windows-arm64.zip`, built and started once by `.github/workflows/windows-app.yml` on the same tag and attached to the GitHub Release (see [packaging/windows/build-app.sh](../packaging/windows/build-app.sh))
 - GitHub Release: `agegr/pi-web`
 
@@ -96,7 +97,7 @@ The tag starts the Release workflow (`publish.yml`). Its `check-tag` job fails t
 - `npm` runs `npm ci`, `npm run build` and `npm publish --access public`. It takes about three minutes.
 - `container` builds `linux/amd64` and `linux/arm64` images and pushes them to GHCR. The arm64 half runs under QEMU: the v0.14.1 build took 33 minutes of its 45-minute timeout.
 
-The same tag starts the macOS App workflow (`macos-app.yml`). It builds the app for both architectures from the tagged commit, five to ten minutes, and attaches the two zips to the tag's GitHub Release. When the release does not exist yet it creates it as a draft, which step 5 publishes. The Windows App workflow (`windows-app.yml`) does the same for the two Windows zips, and also starts the x64 app on the runner and checks it; it takes about fifteen minutes. Whichever of the two gets there first creates the draft, and the other attaches to it.
+The same tag starts the macOS App workflow (`macos-app.yml`). It builds the menu-bar and windowed apps for both architectures from the same Pi Web build and attaches all four Mac zips to the tag's GitHub Release. When the release does not exist yet it creates it as a draft, which step 5 publishes. The Windows App workflow (`windows-app.yml`) does the same for the two Windows zips, and also starts the x64 app on the runner and checks it; it takes about fifteen minutes. Whichever of the two gets there first creates the draft, and the other attaches to it.
 
 Follow them:
 
@@ -216,7 +217,7 @@ Prepared from commits in `v<previous>..v<version>`.
 
 ## 5. Create or Update the GitHub Release
 
-The macOS App or Windows App workflow has normally created the release already, as a draft holding the app zips. Wait until both runs have succeeded and the draft lists all four zips:
+The macOS App or Windows App workflow has normally created the release already, as a draft holding the app zips. Wait until both runs have succeeded and the draft lists all six zips:
 
 ```bash
 gh release view v<version> --repo agegr/pi-web --json isDraft,assets -q '{draft: .isDraft, assets: [.assets[].name]}'
@@ -231,7 +232,7 @@ gh release edit v<version> \
   --notes-file "$NOTES"
 ```
 
-Publishing is what releases the apps: Pi Web.app and Pi Web.exe offer an update only once its version is the latest published release, so a draft can wait for its notes. It also moves the README's download links (`releases/latest/download/Pi-Web-<platform>-<arch>.zip`) to this release, so a release published without all four zips breaks those links until they are attached.
+Publishing is what releases the apps: Pi Web.app and Pi Web.exe offer an update only once its version is the latest published release, so a draft can wait for its notes. It also moves the README's download links (`releases/latest/download/Pi-Web-<platform>-<arch>.zip`) to this release, so a release published before the zips are attached breaks those links until they are attached.
 
 If the workflow has not created it (it failed, or is still running), create the release yourself; the workflow attaches the zips to it when it gets there:
 
@@ -289,10 +290,10 @@ for tag in <version> <major>.<minor> latest; do
 done
 ```
 
-Check that the desktop download links, which the README and the home page share, resolve:
+Check that the desktop download links resolve:
 
 ```bash
-for zip in macos-arm64 macos-x64 windows-x64 windows-arm64; do
+for zip in macos-arm64 macos-x64 macos-client-arm64 macos-client-x64 windows-x64 windows-arm64; do
   printf '%s: ' "$zip"
   curl -s -o /dev/null -w '%{http_code}\n' "https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-$zip.zip"
 done
@@ -302,7 +303,7 @@ Expected:
 
 - GitHub Release exists and is not a draft unless intentionally published as one.
 - The Release run for `v<version>` succeeded, both its `npm` and `container` jobs.
-- The macOS App run for `v<version>` succeeded, and the release lists `Pi-Web-macos-arm64.zip` and `Pi-Web-macos-x64.zip`.
+- The macOS App run for `v<version>` succeeded, and the release lists both `Pi-Web-macos-*.zip` and `Pi-Web-macos-client-*.zip` for `arm64` and `x64`.
 - The Windows App run for `v<version>` succeeded, and the release lists `Pi-Web-windows-x64.zip` and `Pi-Web-windows-arm64.zip`.
 - npm exact version resolves and `latest` points at it (allow a few minutes, see step 3).
 - Every image tag answers `200`.
