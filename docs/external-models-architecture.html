@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi 外部模型连接架构</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 24px 48px;
+    background: #f6f7f9;
+    color: #1c2430;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .page { max-width: 1240px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: .01em; }
+  .sub { margin: 0 0 20px; color: #5b6675; font-size: 13px; }
+  .card {
+    background: #fff;
+    border: 1px solid #e2e6ec;
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(20, 30, 45, .04), 0 8px 24px rgba(20, 30, 45, .04);
+    padding: 18px 16px 10px;
+    overflow-x: auto;
+  }
+  svg { display: block; width: 100%; height: auto; min-width: 920px; }
+  .group { fill: #f8faff; stroke: #b9c6dc; stroke-width: 1.5; stroke-dasharray: 6 5; }
+  .group-label { font-size: 12.5px; font-weight: 650; fill: #5a6b85; letter-spacing: .02em; }
+  .node { fill: #fff; stroke: #cbd3de; stroke-width: 1.5; }
+  .node-current { fill: #eef4ff; stroke: #7fa6f0; }
+  .node-ark { fill: #fff7ed; stroke: #f0b27a; }
+  .node-codex { fill: #f0fdf4; stroke: #7fc99a; }
+  .node-ts { fill: #f5f3ff; stroke: #a99be8; }
+  .title { font-size: 16px; font-weight: 650; fill: #1c2430; }
+  .subtitle { font-size: 12px; fill: #5b6675; }
+  .label { font-size: 12px; font-weight: 600; fill: #354152; }
+  .label-dim { font-size: 11.5px; fill: #687385; }
+  .edge { fill: none; stroke: #7b8798; stroke-width: 1.8; marker-end: url(#arrow); }
+  .edge-ark { stroke: #d98a45; marker-end: url(#arrow-ark); }
+  .edge-ts { stroke: #7c6bc9; marker-end: url(#arrow-ts); }
+  .edge-codex { stroke: #4c9e6c; marker-end: url(#arrow-codex); }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    padding: 10px 6px 4px;
+    color: #5b6675;
+    font-size: 12.5px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 18px; height: 3px; border-radius: 2px; display: inline-block; }
+  .swatch.ark { background: #d98a45; }
+  .swatch.ts { background: #7c6bc9; }
+  .swatch.codex { background: #4c9e6c; }
+  .notes {
+    margin-top: 18px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+  }
+  .note {
+    background: #fff;
+    border: 1px solid #e2e6ec;
+    border-radius: 12px;
+    padding: 13px 15px;
+  }
+  .note h2 { margin: 0 0 4px; font-size: 13.5px; font-weight: 650; }
+  .note p { margin: 0; color: #5b6675; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Pi 外部模型连接架构</h1>
+  <p class="sub">当前 Pi 与 Ark Agent Plan 位于同一侧；外部通过 Arc 模型以及腾讯云上的另一个 Pi 外部（经 Codex）提供模型能力。</p>
+
+  <div class="card">
+    <svg viewBox="0 0 1280 700" role="img" aria-label="Pi 外部模型连接架构图">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M1 1.5 L8.5 5 L1 8.5" fill="none" stroke="#7b8798" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="arrow-ark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M1 1.5 L8.5 5 L1 8.5" fill="none" stroke="#d98a45" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="arrow-ts" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M1 1.5 L8.5 5 L1 8.5" fill="none" stroke="#7c6bc9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="arrow-codex" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M1 1.5 L8.5 5 L1 8.5" fill="none" stroke="#4c9e6c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+
+      <!-- 大框：当前 Pi 与 Ark Agent Plan -->
+      <rect class="group" x="28" y="36" width="520" height="540" rx="18"/>
+      <text class="group-label" x="52" y="68">当前 Pi 侧</text>
+
+      <!-- Ark Agent Plan（上方） -->
+      <rect class="node node-ark" x="120" y="96" width="340" height="140" rx="14"/>
+      <text class="title" x="290" y="148" text-anchor="middle">Ark Agent Plan</text>
+      <text class="subtitle" x="290" y="172" text-anchor="middle">OAuth 直连网关</text>
+      <text class="subtitle" x="290" y="192" text-anchor="middle">Arc 模型接入平台</text>
+
+      <!-- 当前 Pi（下方） -->
+      <rect class="node node-current" x="70" y="320" width="440" height="140" rx="14"/>
+      <text class="title" x="290" y="376" text-anchor="middle">当前 Pi</text>
+      <text class="subtitle" x="290" y="400" text-anchor="middle">会话 / Agent</text>
+      <text class="subtitle" x="290" y="420" text-anchor="middle">两个外部模型 provider</text>
+
+      <!-- 当前 Pi → Ark Agent Plan（框内） -->
+      <path class="edge edge-ark" d="M290 316 L 290 240"/>
+      <text class="label" x="376" y="266" text-anchor="middle">provider: ark</text>
+      <text class="label-dim" x="376" y="283" text-anchor="middle">OAuth 直连</text>
+
+      <!-- Arc 模型 -->
+      <rect class="node node-ark" x="730" y="96" width="230" height="140" rx="14"/>
+      <text class="title" x="845" y="152" text-anchor="middle">Arc 模型</text>
+      <text class="subtitle" x="845" y="176" text-anchor="middle">通过 Ark 网关调用</text>
+
+      <!-- 腾讯云（另一个 Pi 外部） -->
+      <rect class="node node-ts" x="730" y="340" width="230" height="150" rx="14"/>
+      <text class="title" x="845" y="392" text-anchor="middle">腾讯云</text>
+      <text class="subtitle" x="845" y="416" text-anchor="middle">另一个 Pi 外部 · Pi Web</text>
+      <text class="subtitle" x="845" y="436" text-anchor="middle">以 OpenAI 兼容接口对外</text>
+      <text class="subtitle" x="845" y="456" text-anchor="middle">提供模型能力</text>
+
+      <!-- Codex（最右侧） -->
+      <rect class="node node-codex" x="1030" y="325" width="220" height="150" rx="14"/>
+      <text class="title" x="1140" y="382" text-anchor="middle">Codex</text>
+      <text class="subtitle" x="1140" y="406" text-anchor="middle">OpenAI Codex 后端</text>
+
+      <!-- Ark Agent Plan → Arc 模型（跨出大框） -->
+      <path class="edge edge-ark" d="M460 166 L 726 166"/>
+      <text class="label" x="593" y="150" text-anchor="middle">调用</text>
+
+      <!-- 当前 Pi → 腾讯云（跨出大框） -->
+      <path class="edge edge-ts" d="M510 390 C 630 390, 630 415, 726 415"/>
+      <text class="label" x="640" y="300" text-anchor="middle">域名由 /etc/hosts 指定</text>
+      <text class="label-dim" x="640" y="317" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">trae.apixx → 43.xx.xx.xx</text>
+      <text class="label" x="640" y="340" text-anchor="middle">provider: tx-pi</text>
+      <text class="label-dim" x="640" y="357" text-anchor="middle">API Key</text>
+      <text class="label-dim" x="640" y="374" text-anchor="middle">OpenAI Responses</text>
+
+      <!-- Arc 模型 → Codex -->
+      <path class="edge edge-codex" d="M960 166 C 1010 166, 1140 166, 1140 321"/>
+      <text class="label-dim" x="1040" y="154" text-anchor="middle">也连接 Codex</text>
+
+      <!-- 腾讯云 → Codex -->
+      <path class="edge edge-codex" d="M960 415 L 1026 415"/>
+      <text class="label-dim" x="993" y="401" text-anchor="middle">Codex 凭据</text>
+    </svg>
+
+    <div class="legend">
+      <span><i class="swatch ark"></i>Arc 链路（通过 Ark Agent Plan）</span>
+      <span><i class="swatch ts"></i>当前 Pi → 腾讯云（另一个 Pi 外部）</span>
+      <span><i class="swatch codex"></i>Codex 相关连接</span>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h2>Arc 链路</h2>
+      <p>当前 Pi 通过 Ark Agent Plan 的 OAuth 网关访问 Arc 模型；Arc 模型同时也连接到 Codex。</p>
+    </div>
+    <div class="note">
+      <h2>腾讯云链路</h2>
+      <p>腾讯云上还有另一个 Pi 外部实例。它把自身接入的 Codex 模型包成 OpenAI 兼容 API，当前 Pi 用 API Key 作为普通自定义 provider 调用它。</p>
+    </div>
+    <div class="note">
+      <h2>关键边界</h2>
+      <p>Codex 凭据只存在于腾讯云侧；当前 Pi 只持有调用腾讯云 API 的 key，调用链是：当前 Pi → 腾讯云 → Codex。</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
