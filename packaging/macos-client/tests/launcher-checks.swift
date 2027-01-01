@@ -4,6 +4,7 @@ import Foundation
 struct LauncherChecks {
     @MainActor static func main() {
         checkAddresses()
+        checkApplicationLocation()
         checkProfiles()
         checkUpdater()
     }
@@ -17,6 +18,25 @@ struct LauncherChecks {
         for input in ["", "https://", "file:///tmp", "https://a:b@example.test", "https://example.test:70000"] {
             precondition(ServerUrl.parse(input) == nil, "accepted \(input)")
         }
+    }
+
+    static func checkApplicationLocation() {
+        let domain = "pi-web-location-tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let global = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        let personal = URL(fileURLWithPath: "/tmp/user/Applications", isDirectory: true)
+        let roots = [global, personal]
+        func hint(_ path: String) -> Bool {
+            ApplicationLocation.shouldShowHint(for: URL(fileURLWithPath: path), roots: roots, defaults: defaults)
+        }
+        precondition(!hint("/Applications/Pi Web.app"))
+        precondition(!hint("/tmp/user/Applications/Tools/Pi Web.app"))
+        precondition(hint("/tmp/user/Downloads/Pi Web.app"))
+        precondition(hint("/Applications Backup/Pi Web.app"))
+        precondition(!hint("/tmp/tool-binary"))
+        ApplicationLocation.markHintShown(in: defaults)
+        precondition(!hint("/tmp/user/Downloads/Pi Web.app"))
     }
 
     static func checkProfiles() {

@@ -46,6 +46,9 @@
 "update.download" = "下載";
 "remote.unavailableTitle" = "其他裝置存取已關閉";
 "remote.unavailableDetail" = "Pi Web 無法寫入自己的檔案，而從其他裝置存取需要寫入這些檔案才能確保安全，所以暫時只為這台電腦提供服務。請確保 Pi Web 所在的檔案夾可以寫入（Windows 上不要放在 Program Files 下），然後重新開啟。";
+"install.moveTitle" = "將 Pi Web 移至「應用程式」";
+"install.moveDetail" = "結束 Pi Web 後，在 Finder 中把它拖到「應用程式」檔案夾，再從那裡開啟。";
+"install.openApplications" = "開啟「應用程式」";
 "welcome.title" = "歡迎使用 Pi Web";
 "welcome.local" = "啟動本機 Pi Web";
 "welcome.remote" = "連線至遠端伺服器";

@@ -31,7 +31,7 @@ test("the offline shell bundles the shared Pi Web themes, controls and icon", (t
   }
 });
 
-test("the macOS launcher handles server profiles and selects the windowed release zip", {
+test("the macOS launcher handles install locations, server profiles and release zips", {
   skip: process.platform !== "darwin", timeout: 45_000,
 }, async (t) => {
   try {
@@ -44,7 +44,8 @@ test("the macOS launcher handles server profiles and selects the windowed releas
   const binary = join(dir, "launcher-checks");
   const shared = join(here, "../macos/launcher");
   await run("swiftc", ["-o", binary, join(here, "tests/launcher-checks.swift"),
-    join(here, "launcher/server-url.swift"), join(shared, "updater.swift"), join(shared, "bundled-runtime.swift")], { timeout: 30_000 });
+    join(here, "launcher/application-location.swift"), join(here, "launcher/server-url.swift"),
+    join(shared, "updater.swift"), join(shared, "bundled-runtime.swift")], { timeout: 30_000 });
 
   const server = createServer((req, res) => {
     const origin = `http://${req.headers.host}`;

@@ -20,8 +20,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.showWindow(nil)
         controller.showSavedServer()
         NSApp.activate(ignoringOtherApps: true)
+        offerInstallationHint(in: controller)
         updater.onAvailable = { [weak self] update in self?.updateAvailable(update) }
         updater.start()
+    }
+
+    private func offerInstallationHint(in controller: ServerWindowController) {
+        guard ApplicationLocation.shouldShowHint(for: Bundle.main.bundleURL) else { return }
+        ApplicationLocation.markHintShown()
+        controller.confirm(title: L("install.moveTitle"), detail: L("install.moveDetail"),
+                           accept: L("install.openApplications"), cancel: L("update.later")) { accepted in
+            if accepted { NSWorkspace.shared.open(ApplicationLocation.applications) }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

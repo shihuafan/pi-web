@@ -46,6 +46,9 @@
 "update.download" = "下载";
 "remote.unavailableTitle" = "其他设备访问已关闭";
 "remote.unavailableDetail" = "Pi Web 无法写入自己的文件，而从其他设备访问需要写入这些文件才能保证安全，所以暂时只对这台电脑提供服务。请确保 Pi Web 所在的文件夹可以写入（Windows 上不要放在 Program Files 下），然后重新开启。";
+"install.moveTitle" = "将 Pi Web 移到「应用程序」";
+"install.moveDetail" = "退出 Pi Web 后，在访达中把它拖到「应用程序」文件夹，再从那里打开。";
+"install.openApplications" = "打开「应用程序」";
 "welcome.title" = "欢迎使用 Pi Web";
 "welcome.local" = "启动本地 Pi Web";
 "welcome.remote" = "连接远程服务器";

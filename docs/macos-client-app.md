@@ -12,7 +12,7 @@ Pi Web.app bundles Node.js and the entire Pi Web application. It opens its own w
 2. Open the zip and drag **Pi Web** to the **Applications** folder.
 3. Open Pi Web from Applications. The first time, macOS asks you to confirm once, as for the server app; see [First open](./macos-app.md#the-first-launch).
 
-Needs macOS 13.5 or later.
+Needs macOS 13.5 or later. Opening the app outside Applications shows a one-time hint to move it in Finder; you can choose **Later** to keep using it where it is.
 
 ## Choose a source
 
